@@ -3,8 +3,8 @@ const TEAMS = {
   barca: {
     key: "barca",
     nameFa: "بارسلونا",
-    searchName: "Barcelona",
-    fallbackId: "133739",
+    espnId: "83",
+    tsdbId: "133739",
     emoji: "🔵🔴",
     bg: "linear-gradient(135deg, #0b132b 0%, #1d3557 45%, #7f1d1d 100%)",
     accent: "#fbbf24",
@@ -13,8 +13,8 @@ const TEAMS = {
   persepolis: {
     key: "persepolis",
     nameFa: "پرسپولیس",
-    searchName: "Persepolis",
-    fallbackId: "137480",
+    espnId: null,
+    tsdbId: "137480",
     emoji: "🔴⚪",
     bg: "linear-gradient(135deg, #2b060a 0%, #991b1b 52%, #111827 100%)",
     accent: "#f87171",
@@ -22,21 +22,11 @@ const TEAMS = {
   },
 };
 
-// --- ابزارهای امنیتی ---
 function timingSafeEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
-}
-
-function isTelegramIp(ip) {
-  if (!ip) return true;
-  const p = ip.trim().split(".").map(Number);
-  if (p.length !== 4 || p.some((n) => isNaN(n) || n < 0 || n > 255)) return false;
-  if (p[0] === 149 && p[1] === 154 && p[2] >= 160 && p[2] <= 175) return true;
-  if (p[0] === 91 && p[1] === 108 && p[2] >= 4 && p[2] <= 7) return true;
-  return false;
 }
 
 function arrayBufferToBase64(buffer) {
@@ -99,47 +89,9 @@ async function tg(cfg, method, body) {
   }
 }
 
-// --- دریافت اطلاعات بازی‌ها از TheSportsDB ---
-async function resolveTeamId(env, teamKey) {
-  const team = TEAMS[teamKey];
-  if (env.BOT_KV) {
-    const cached = await env.BOT_KV.get(`team_id:${teamKey}`);
-    if (cached) return cached;
-  }
-  try {
-    const res = await fetch(
-      `https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(team.searchName)}`
-    );
-    const data = await res.json();
-    const found = (data?.teams || []).find(
-      (t) => t.strSport === "Soccer" && t.strTeam.toLowerCase().includes(team.searchName.toLowerCase())
-    );
-    if (found?.idTeam) {
-      if (env.BOT_KV) await env.BOT_KV.put(`team_id:${teamKey}`, found.idTeam, { expirationTtl: 86400 * 30 });
-      return found.idTeam;
-    }
-  } catch {}
-  return team.fallbackId;
-}
-
-async function fetchTeamEvent(env, teamKey, type = "next") {
-  const teamId = await resolveTeamId(env, teamKey);
-  const endpoint = type === "next" ? "eventsnext.php" : "eventslast.php";
-  try {
-    const res = await fetch(`https://www.thesportsdb.com/api/v1/json/3/${endpoint}?id=${teamId}`);
-    const data = await res.json();
-    const list = type === "next" ? data?.events : data?.results;
-    if (Array.isArray(list) && list.length > 0) return list[0];
-  } catch {}
-  return null;
-}
-
-function formatIranDateTime(dateStr, timeStr) {
-  if (!dateStr) return { dateFa: "نامشخص", timeFa: "نامشخص", ts: 0 };
-  const cleanTime = (timeStr || "00:00:00").slice(0, 8);
-  const iso = `${dateStr}T${cleanTime}Z`;
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return { dateFa: dateStr, timeFa: cleanTime.slice(0, 5), ts: 0 };
+function formatIranDateFromIso(isoStr) {
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return { dateFa: "نامشخص", timeFa: "نامشخص", ts: 0 };
   const dateFa = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
     weekday: "long",
     day: "numeric",
@@ -153,6 +105,97 @@ function formatIranDateTime(dateStr, timeStr) {
     timeZone: "Asia/Tehran",
   }).format(d);
   return { dateFa, timeFa, ts: d.getTime() };
+}
+
+// --- دریافت اطلاعات از ESPN (مخصوص بارسلونا - بسیار دقیق و بدون قطعی) ---
+async function fetchFromEspn(espnTeamId, type = "next") {
+  try {
+    const res = await fetch(
+      `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule`,
+      { headers: { "User-Agent": "Mozilla/5.0" } }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const events = Array.isArray(data?.events) ? data.events : [];
+    const now = Date.now();
+
+    const parsed = events
+      .map((ev) => {
+        const comp = ev.competitions?.[0];
+        if (!comp) return null;
+        const homeObj = comp.competitors?.find((c) => c.homeAway === "home");
+        const awayObj = comp.competitors?.find((c) => c.homeAway === "away");
+        if (!homeObj || !awayObj) return null;
+        const getScore = (c) =>
+          typeof c.score === "object" ? (c.score?.displayValue ?? c.score?.value ?? null) : (c.score ?? null);
+        return {
+          idEvent: String(ev.id || ""),
+          isoDate: ev.date,
+          ts: new Date(ev.date).getTime(),
+          completed: !!comp.status?.type?.completed,
+          home: homeObj.team?.displayName || "Home",
+          away: awayObj.team?.displayName || "Away",
+          homeScore: getScore(homeObj),
+          awayScore: getScore(awayObj),
+          league: ev.league?.name || ev.season?.displayName || "فوتبال",
+        };
+      })
+      .filter(Boolean);
+
+    if (type === "next") {
+      const upcoming = parsed
+        .filter((e) => !e.completed && e.ts > now - 2 * 3600 * 1000)
+        .sort((a, b) => a.ts - b.ts);
+      return upcoming[0] || null;
+    } else {
+      const finished = parsed
+        .filter((e) => e.completed)
+        .sort((a, b) => b.ts - a.ts);
+      return finished[0] || null;
+    }
+  } catch {
+    return null;
+  }
+}
+
+// --- دریافت اطلاعات از TheSportsDB (برای پرسپولیس و پشتیبان بارسلونا) ---
+async function fetchFromTsdb(tsdbId, type = "next") {
+  const endpoint = type === "next" ? "eventsnext.php" : "eventslast.php";
+  try {
+    const res = await fetch(
+      `https://www.thesportsdb.com/api/v1/json/3/${endpoint}?id=${tsdbId}`,
+      { headers: { "User-Agent": "Mozilla/5.0" } }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const list = type === "next" ? data?.events : data?.results;
+    if (!Array.isArray(list) || list.length === 0) return null;
+    const ev = list[0];
+    const cleanTime = (ev.strTime || "00:00:00").slice(0, 8);
+    const isoDate = `${ev.dateEvent}T${cleanTime}Z`;
+    return {
+      idEvent: String(ev.idEvent || ""),
+      isoDate,
+      ts: new Date(isoDate).getTime(),
+      completed: type === "last" && ev.intHomeScore !== null && ev.intAwayScore !== null,
+      home: ev.strHomeTeam || "تیم اول",
+      away: ev.strAwayTeam || "تیم دوم",
+      homeScore: ev.intHomeScore,
+      awayScore: ev.intAwayScore,
+      league: ev.strLeague || "مسابقات",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTeamEvent(teamKey, type = "next") {
+  const team = TEAMS[teamKey];
+  if (team.espnId) {
+    const espnEv = await fetchFromEspn(team.espnId, type);
+    if (espnEv) return espnEv;
+  }
+  return await fetchFromTsdb(team.tsdbId, type);
 }
 
 // --- رندر پوستر شیشه‌ای ---
@@ -269,7 +312,6 @@ async function sendPosterPhoto(cfg, chatId, posterUrl, caption) {
   return false;
 }
 
-// --- پنل اصلی ---
 async function getReminderEnabled(env) {
   if (!env.BOT_KV) return true;
   const v = await env.BOT_KV.get("reminder_enabled");
@@ -299,32 +341,29 @@ async function buildPanel(env) {
   };
 }
 
-// --- ارسال اطلاعات بازی + دکمه ساخت پوستر ---
 async function sendMatchCard(env, cfg, chatId, teamKey, type) {
   const team = TEAMS[teamKey];
-  const ev = await fetchTeamEvent(env, teamKey, type);
+  const ev = await fetchTeamEvent(teamKey, type);
   if (!ev) {
     await tg(cfg, "sendMessage", {
       chat_id: chatId,
-      text: `⚠️ الان اطلاعات بازی ${type === "next" ? "بعدی" : "قبلی"} ${team.nameFa} در سرویس آمار پیدا نشد. می‌تونی با دستور /poster دستی پوسترش رو بسازی!`,
+      text: `⚠️ الان اطلاعات بازی ${type === "next" ? "بعدی" : "قبلی"} ${team.nameFa} در سرویس آمار پیدا نشد.\nمی‌تونی دستی این‌طوری بفرستی تا پوسترش ساخته بشه:\n<code>بارسلونا 3 - 1 رئال مادرید | لالیگا</code>`,
+      parse_mode: "HTML",
     });
     return;
   }
 
-  const dt = formatIranDateTime(ev.dateEvent, ev.strTime);
-  const home = ev.strHomeTeam || "تیم اول";
-  const away = ev.strAwayTeam || "تیم دوم";
-  const league = ev.strLeague || "مسابقات";
-  const isResult = type === "last" && ev.intHomeScore !== null && ev.intAwayScore !== null;
+  const dt = formatIranDateFromIso(ev.isoDate);
+  const isResult = type === "last" && ev.homeScore !== null && ev.awayScore !== null;
 
   const payload = {
     teamKey,
     mode: isResult ? "result" : "matchday",
-    home,
-    away,
-    homeScore: ev.intHomeScore ?? "",
-    awayScore: ev.intAwayScore ?? "",
-    league,
+    home: ev.home,
+    away: ev.away,
+    homeScore: ev.homeScore ?? "",
+    awayScore: ev.awayScore ?? "",
+    league: ev.league,
     meta: isResult ? `📅 ${dt.dateFa}` : `📅 ${dt.dateFa} | ⏰ ساعت ${dt.timeFa} به وقت ایران`,
   };
 
@@ -333,8 +372,8 @@ async function sendMatchCard(env, cfg, chatId, teamKey, type) {
   }
 
   const text = isResult
-    ? `${team.emoji} <b>نتیجه آخرین بازی ${team.nameFa}</b>\n\n🏆 ${escapeHtml(league)}\n⚽ <b>${escapeHtml(home)} ${ev.intHomeScore} - ${ev.intAwayScore} ${escapeHtml(away)}</b>\n📅 ${dt.dateFa}`
-    : `${team.emoji} <b>بازی بعدی ${team.nameFa}</b>\n\n🏆 ${escapeHtml(league)}\n⚽ <b>${escapeHtml(home)} 🆚 ${escapeHtml(away)}</b>\n📅 ${dt.dateFa}\n⏰ ساعت ${dt.timeFa} به وقت ایران`;
+    ? `${team.emoji} <b>نتیجه آخرین بازی ${team.nameFa}</b>\n\n🏆 ${escapeHtml(ev.league)}\n⚽ <b>${escapeHtml(ev.home)} ${ev.homeScore} - ${ev.awayScore} ${escapeHtml(ev.away)}</b>\n📅 ${dt.dateFa}`
+    : `${team.emoji} <b>بازی بعدی ${team.nameFa}</b>\n\n🏆 ${escapeHtml(ev.league)}\n⚽ <b>${escapeHtml(ev.home)} 🆚 ${escapeHtml(ev.away)}</b>\n📅 ${dt.dateFa}\n⏰ ساعت ${dt.timeFa} به وقت ایران`;
 
   await tg(cfg, "sendMessage", {
     chat_id: chatId,
@@ -346,7 +385,6 @@ async function sendMatchCard(env, cfg, chatId, teamKey, type) {
   });
 }
 
-// --- بررسی یادآور خودکار (Cron) ---
 async function checkMatchReminders(env) {
   if (!env.BOT_KV) return;
   if (!(await getReminderEnabled(env))) return;
@@ -354,9 +392,9 @@ async function checkMatchReminders(env) {
   const now = Date.now();
 
   for (const teamKey of ["barca", "persepolis"]) {
-    const ev = await fetchTeamEvent(env, teamKey, "next");
+    const ev = await fetchTeamEvent(teamKey, "next");
     if (!ev?.idEvent) continue;
-    const dt = formatIranDateTime(ev.dateEvent, ev.strTime);
+    const dt = formatIranDateFromIso(ev.isoDate);
     if (!dt.ts) continue;
     const diffMin = (dt.ts - now) / 60000;
     if (diffMin > 0 && diffMin <= 70) {
@@ -365,7 +403,7 @@ async function checkMatchReminders(env) {
       const team = TEAMS[teamKey];
       await tg(cfg, "sendMessage", {
         chat_id: cfg.ADMIN_ID,
-        text: `🔔 <b>یادآور شروع بازی ${team.nameFa}!</b> ${team.emoji}\n\n⚽ ${escapeHtml(ev.strHomeTeam)} 🆚 ${escapeHtml(ev.strAwayTeam)}\n🏆 ${escapeHtml(ev.strLeague || "")}\n⏰ ساعت ${dt.timeFa} به وقت ایران (حدود ${Math.round(diffMin)} دقیقه دیگه!)`,
+        text: `🔔 <b>یادآور شروع بازی ${team.nameFa}!</b> ${team.emoji}\n\n⚽ ${escapeHtml(ev.home)} 🆚 ${escapeHtml(ev.away)}\n🏆 ${escapeHtml(ev.league)}\n⏰ ساعت ${dt.timeFa} به وقت ایران (حدود ${Math.round(diffMin)} دقیقه دیگه!)`,
         parse_mode: "HTML",
       });
       await env.BOT_KV.put(remKey, "1", { expirationTtl: 86400 * 3 });
@@ -449,7 +487,6 @@ async function handleUpdate(env, update, baseUrl) {
     return;
   }
 
-  // ساخت پوستر دستی از روی متن کاربر
   const teamKey = /پرسپولیس|persepolis/i.test(text) ? "persepolis" : "barca";
   const parts = text.split("|").map((s) => s.trim());
   const scoreMatch = parts[0].match(/^(.+?)\s+(\d+)\s*[-–]\s*(\d+)\s+(.+)$/);
@@ -512,8 +549,6 @@ export default {
     }
 
     if (request.method === "POST") {
-      const clientIp = request.headers.get("CF-Connecting-IP") || "";
-      if (clientIp && !isTelegramIp(clientIp)) return new Response("Forbidden", { status: 403 });
       const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
       if (!cfg.WEBHOOK_SECRET || !timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {
         return new Response("Unauthorized", { status: 403 });
