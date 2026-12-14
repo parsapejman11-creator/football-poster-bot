@@ -1,4 +1,4 @@
-// ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای کامل (بارسلونا و پرسپولیس) - نسخه رایگان بدون 429
+// ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای کامل (بارسلونا و پرسپولیس)
 const TEAMS = {
   barca: {
     key: "barca",
@@ -442,7 +442,6 @@ function htmlToCleanText(html) {
 }
 
 async function fetchSingleLivePage(url, maxChars = 9000) {
-  // 1) Wikipedia API (پاسخ JSON مستقیم و بدون محدودیت)
   if (url.includes("wikipedia.org/w/api.php")) {
     try {
       const res = await fetchWithTimeout(url, 10000, "application/json", {
@@ -457,7 +456,6 @@ async function fetchSingleLivePage(url, maxChars = 9000) {
     return "";
   }
 
-  // 2) دریافت مستقیم HTML و حفظ زمان‌های دقیق ISO
   try {
     const res = await fetchWithTimeout(url, 10000, "text/html,application/xhtml+xml,*/*;q=0.8", {
       headers: { "Accept-Language": "en-US,en;q=0.9" },
@@ -471,7 +469,6 @@ async function fetchSingleLivePage(url, maxChars = 9000) {
     }
   } catch {}
 
-  // 3) پشتیبان رایگان Jina Reader (بدون نیاز به کلید API)
   try {
     const res = await fetchWithTimeout(`https://r.jina.ai/${url}`, 13000, "text/plain,text/markdown,*/*");
     if (res.ok) {
@@ -495,7 +492,7 @@ async function fetchLiveContext(urls = []) {
   return results.filter(Boolean).join("\n\n").slice(0, 16000);
 }
 
-// --- موتور استخراج JSON با Gemini API رایگان (بدون ابزار پولی google_search) ---
+// --- موتور استخراج JSON با Gemini API رایگان ---
 function extractJsonFromText(text) {
   if (!text) return null;
   const cleaned = String(text).replace(/```json\s*/gi, "").replace(/```/g, "").trim();
@@ -833,7 +830,7 @@ async function fetchTeamEvent(env, teamKey, type = "next", forceRefresh = false,
   return await fetchPersepolisEventViaGemini(env, type, forceRefresh, geminiTtl);
 }
 
-// --- ساخت داده جدول رده‌بندی و فرم (لالیگا از ESPN / لیگ برتر ایران از OneFootball + Gemini رایگان) ---
+// --- ساخت داده جدول رده‌بندی و فرم ---
 async function fetchStandingsData(env, teamKey, forceRefresh = false) {
   const team = TEAMS[teamKey];
   if (teamKey === "barca") {
@@ -880,7 +877,8 @@ async function fetchStandingsData(env, teamKey, forceRefresh = false) {
       const opp = ev.isTargetHome ? ev.away : ev.home;
       form.push({
         res: gf > ga ? "W" : gf < ga ? "L" : "D",
-        score: `${gf}-${ga}`,
+        gf: String(gf),
+        ga: String(ga),
         opp,
       });
     }
@@ -910,12 +908,12 @@ async function fetchStandingsData(env, teamKey, forceRefresh = false) {
     {"rank": "1", "name": "نام فارسی تیم", "played": "15", "gd": "+18", "pts": "30", "highlight": false}
   ],
   "form": [
-    {"res": "W یا D یا L", "score": "3-1", "opp": "نام فارسی حریف یا تاریخ"}
+    {"res": "W یا D یا L", "gf": "3", "ga": "1", "opp": "نام فارسی حریف"}
   ]
 }
-نکته: برای ردیف تیم پرسپولیس مقدار highlight را true بگذار.`;
+نکته: gf گل زده پرسپولیس و ga گل خورده پرسپولیس است، و برای ردیف تیم پرسپولیس مقدار highlight را true بگذار.`;
 
-  const { data, err } = await askGeminiJson(env, prompt, "gem:pers:standings", 7200, forceRefresh, urls);
+  const { data, err } = await askGeminiJson(env, prompt, "gem:pers:standings:v2", 7200, forceRefresh, urls);
   if (!data || !Array.isArray(data.rows) || !data.rows.length) {
     return { payload: null, err: err || "جدول لیگ برتر ایران پیدا نشد" };
   }
@@ -935,7 +933,8 @@ async function fetchStandingsData(env, teamKey, forceRefresh = false) {
 
   const form = (Array.isArray(data.form) ? data.form : []).slice(0, 5).map((f) => ({
     res: ["W", "D", "L"].includes(String(f.res || "").toUpperCase()) ? String(f.res).toUpperCase() : "D",
-    score: String(f.score || ""),
+    gf: String(f.gf ?? "0"),
+    ga: String(f.ga ?? "0"),
     opp: translateTeamName(f.opp || ""),
   }));
 
@@ -1090,7 +1089,7 @@ async function fetchTopScorersData(env, teamKey, forceRefresh = false) {
   };
 }
 
-// --- ساخت داده تقابل‌های رو در رو (H2H) ---
+// --- ساخت داده تقابل‌های رو در رو (H2H) با گل‌های دقیق هر تیم ---
 async function fetchH2HData(env, teamKey, ev, forceRefresh = false) {
   let homeWins = 0;
   let awayWins = 0;
@@ -1125,7 +1124,8 @@ async function fetchH2HData(env, teamKey, ev, forceRefresh = false) {
         meetings.push({
           home: hName,
           away: aName,
-          score: `${hs} - ${as}`,
+          homeScore: String(hs),
+          awayScore: String(as),
           dateFa: dt.dateFa !== "نامشخص" ? dt.dateFa : "",
           league: translateLeagueAndType(m.leagueName || ev.league).leagueFa,
         });
@@ -1141,12 +1141,12 @@ async function fetchH2HData(env, teamKey, ev, forceRefresh = false) {
   "draws": 1,
   "awayWins": 1,
   "meetings": [
-    {"home": "نام فارسی میزبان آن بازی", "away": "نام فارسی مهمان آن بازی", "score": "2 - 1", "dateFa": "مثلاً ۱۴۰۴", "league": "نام فارسی رقابت"}
+    {"home": "نام فارسی تیم میزبان آن بازی", "away": "نام فارسی تیم مهمان آن بازی", "homeScore": 2, "awayScore": 1, "dateFa": "مثلاً ۱۴۰۴", "league": "نام فارسی رقابت"}
   ]
 }
-نکته: homeWins تعداد بردهای تیم «${ev.home}» و awayWins تعداد بردهای تیم «${ev.away}» در این ۵ بازی باشد.`;
+مهم: homeScore دقیقاً تعداد گل‌های تیم home در همان بازی و awayScore دقیقاً تعداد گل‌های تیم away در همان بازی باشد. همچنین homeWins تعداد بردهای «${ev.home}» و awayWins تعداد بردهای «${ev.away}» در این ۵ بازی باشد.`;
 
-    const cacheKey = `gem:h2h:${teamKey}:${ev.idEvent}`;
+    const cacheKey = `gem:h2h:v2:${teamKey}:${ev.idEvent}`;
     const { data, err } = await askGeminiJson(env, prompt, cacheKey, 21600, forceRefresh, []);
     if (!data || !Array.isArray(data.meetings) || !data.meetings.length) {
       return { payload: null, err: err || "اطلاعات تقابل‌های رو در رو پیدا نشد" };
@@ -1157,7 +1157,8 @@ async function fetchH2HData(env, teamKey, ev, forceRefresh = false) {
     meetings = data.meetings.slice(0, 5).map((m) => ({
       home: translateTeamName(m.home),
       away: translateTeamName(m.away),
-      score: String(m.score || "-"),
+      homeScore: String(m.homeScore ?? "0"),
+      awayScore: String(m.awayScore ?? "0"),
       dateFa: String(m.dateFa || ""),
       league: translateLeagueAndType(m.league || ev.league).leagueFa,
     }));
@@ -1344,15 +1345,15 @@ function buildStatsPayloadFromEspn(summary, teamKey = "barca") {
     awayLogo: getCompetitorLogo(awayObj),
     homeScore: getCompetitorScore(homeObj) ?? "0",
     awayScore: getCompetitorScore(awayObj) ?? "0",
-    events: eventsList.slice(0, 8),
+    events: eventsList.slice(0, 6),
     stats,
   };
 }
 
 // ============================================================
-// سیستم طراحی پوسترهای شیشه‌ای (Glassmorphism Templates)
+// سیستم طراحی پوسترهای شیشه‌ای ۱۰۸۰×۱۰۸۰ (بدون برش و بدون برعکس شدن)
 // ============================================================
-function baseGlassShell(team, height, bodyHtml) {
+function baseGlassShell(team, bodyHtml) {
   return `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -1361,34 +1362,34 @@ function baseGlassShell(team, height, bodyHtml) {
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{
-  width:1080px;height:${height}px;font-family:'Vazirmatn',sans-serif;
+  width:1080px;height:1080px;font-family:'Vazirmatn',sans-serif;
   background:${team.bg};display:flex;align-items:center;justify-content:center;
-  padding:44px;color:#fff;overflow:hidden;position:relative;
+  padding:32px;color:#fff;overflow:hidden;position:relative;
 }
-.orb1{position:absolute;width:520px;height:520px;border-radius:50%;background:${team.accent};opacity:0.18;filter:blur(100px);top:-110px;right:-100px}
-.orb2{position:absolute;width:480px;height:480px;border-radius:50%;background:#38bdf8;opacity:0.14;filter:blur(100px);bottom:-110px;left:-100px}
+.orb1{position:absolute;width:480px;height:480px;border-radius:50%;background:${team.accent};opacity:0.18;filter:blur(95px);top:-100px;right:-100px}
+.orb2{position:absolute;width:440px;height:440px;border-radius:50%;background:#38bdf8;opacity:0.14;filter:blur(95px);bottom:-100px;left:-100px}
 .card{
   position:relative;z-index:2;width:100%;height:100%;
   background:rgba(255,255,255,0.09);backdrop-filter:blur(28px);
-  border:2px solid rgba(255,255,255,0.22);border-radius:42px;
-  padding:42px 44px;display:flex;flex-direction:column;justify-content:space-between;
-  box-shadow:0 30px 80px rgba(0,0,0,0.52);
+  border:2px solid rgba(255,255,255,0.22);border-radius:38px;
+  padding:30px 34px;display:flex;flex-direction:column;justify-content:space-between;
+  box-shadow:0 24px 64px rgba(0,0,0,0.52);
 }
-.top{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .pill{
   background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.3);
-  padding:10px 24px;border-radius:999px;font-size:23px;font-weight:900;
+  padding:8px 20px;border-radius:999px;font-size:20px;font-weight:900;
 }
-.title-lg{font-size:34px;font-weight:900;line-height:1.3}
-.sub-lg{font-size:21px;font-weight:700;color:rgba(255,255,255,0.78);margin-top:4px}
+.title-lg{font-size:30px;font-weight:900;line-height:1.25}
+.sub-lg{font-size:18px;font-weight:700;color:rgba(255,255,255,0.78);margin-top:3px}
 .footer{
-  padding-top:18px;border-top:1px solid rgba(255,255,255,0.2);
+  padding-top:14px;border-top:1px solid rgba(255,255,255,0.2);
   display:flex;justify-content:space-between;align-items:center;
-  font-size:23px;font-weight:700;color:rgba(255,255,255,0.88);
+  font-size:21px;font-weight:700;color:rgba(255,255,255,0.88);
 }
 .glass-box{
-  background:rgba(15,23,42,0.42);border:1.5px solid rgba(255,255,255,0.18);
-  border-radius:26px;padding:22px 26px;
+  background:rgba(15,23,42,0.44);border:1.5px solid rgba(255,255,255,0.18);
+  border-radius:22px;padding:16px 20px;
 }
 </style>
 </head>
@@ -1413,38 +1414,38 @@ function renderMatchPoster(payload, team) {
     ? "FULL TIME • نتیجه نهایی"
     : "MATCHDAY • روز بازی";
   const centerBlock = isResult
-    ? `<div style="display:flex;align-items:center;gap:16px;font-size:88px;font-weight:900;color:${team.accent};text-shadow:0 8px 30px rgba(0,0,0,0.45)"><span>${escapeHtml(payload.homeScore)}</span><span style="font-size:54px;color:rgba(255,255,255,0.7)">-</span><span>${escapeHtml(payload.awayScore)}</span></div>`
-    : `<div style="font-size:58px;font-weight:900;color:${team.accent};background:rgba(255,255,255,0.12);padding:16px 30px;border-radius:24px;border:1.5px solid rgba(255,255,255,0.25)">VS</div>`;
+    ? `<div style="display:flex;align-items:center;gap:16px;font-size:86px;font-weight:900;color:${team.accent};text-shadow:0 8px 30px rgba(0,0,0,0.45)"><span>${escapeHtml(payload.homeScore)}</span><span style="font-size:52px;color:rgba(255,255,255,0.7)">-</span><span>${escapeHtml(payload.awayScore)}</span></div>`
+    : `<div style="font-size:56px;font-weight:900;color:${team.accent};background:rgba(255,255,255,0.12);padding:16px 28px;border-radius:24px;border:1.5px solid rgba(255,255,255,0.25)">VS</div>`;
 
   const logoHtml = (url) =>
     url
-      ? `<div style="width:136px;height:136px;border-radius:50%;background:rgba(255,255,255,0.12);border:1.5px solid rgba(255,255,255,0.24);display:flex;align-items:center;justify-content:center;padding:16px"><img src="${escapeHtml(url)}" style="max-width:100%;max-height:100%;object-fit:contain" onerror="this.parentElement.style.display='none'"/></div>`
+      ? `<div style="width:132px;height:132px;border-radius:50%;background:rgba(255,255,255,0.12);border:1.5px solid rgba(255,255,255,0.24);display:flex;align-items:center;justify-content:center;padding:16px"><img src="${escapeHtml(url)}" style="max-width:100%;max-height:100%;object-fit:contain" onerror="this.parentElement.style.display='none'"/></div>`
       : "";
 
   const body = `
     <div class="top">
       <div class="pill">${escapeHtml(topTitle)}</div>
-      <div style="text-align:left;display:flex;flex-direction:column;align-items:flex-end;gap:8px">
-        <div style="font-size:26px;font-weight:900">${escapeHtml(payload.league || "فوتبال")}</div>
-        ${payload.matchTypeShort ? `<div style="background:rgba(15,23,42,0.45);border:1px solid rgba(255,255,255,0.25);padding:4px 16px;border-radius:999px;font-size:19px;font-weight:700;color:${team.accent}">${escapeHtml(payload.matchTypeShort)}</div>` : ""}
+      <div style="text-align:left;display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+        <div style="font-size:24px;font-weight:900">${escapeHtml(payload.league || "فوتبال")}</div>
+        ${payload.matchTypeShort ? `<div style="background:rgba(15,23,42,0.45);border:1px solid rgba(255,255,255,0.25);padding:4px 14px;border-radius:999px;font-size:18px;font-weight:700;color:${team.accent}">${escapeHtml(payload.matchTypeShort)}</div>` : ""}
       </div>
     </div>
-    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:28px">
-      <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:22px">
-        <div class="glass-box" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:16px;padding:28px 18px">
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:24px">
+      <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:20px">
+        <div class="glass-box" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px 16px">
           ${logoHtml(payload.homeLogo)}
-          <div style="font-size:35px;font-weight:900;text-align:center;line-height:1.35">${escapeHtml(payload.home)}</div>
+          <div style="font-size:34px;font-weight:900;text-align:center;line-height:1.3">${escapeHtml(payload.home)}</div>
         </div>
         ${centerBlock}
-        <div class="glass-box" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:16px;padding:28px 18px">
+        <div class="glass-box" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px 16px">
           ${logoHtml(payload.awayLogo)}
-          <div style="font-size:35px;font-weight:900;text-align:center;line-height:1.35">${escapeHtml(payload.away)}</div>
+          <div style="font-size:34px;font-weight:900;text-align:center;line-height:1.3">${escapeHtml(payload.away)}</div>
         </div>
       </div>
-      <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);padding:18px 34px;border-radius:22px;font-size:28px;font-weight:700">${escapeHtml(payload.meta || "")}</div>
-      ${payload.venue ? `<div style="font-size:23px;font-weight:700;color:rgba(255,255,255,0.85)">🏟️ ${escapeHtml(payload.venue)}</div>` : ""}
+      <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);padding:16px 32px;border-radius:20px;font-size:26px;font-weight:700">${escapeHtml(payload.meta || "")}</div>
+      ${payload.venue ? `<div style="font-size:21px;font-weight:700;color:rgba(255,255,255,0.85)">🏟️ ${escapeHtml(payload.venue)}</div>` : ""}
     </div>`;
-  return baseGlassShell(team, 1080, body);
+  return baseGlassShell(team, body);
 }
 
 function renderStandingsPoster(payload, team) {
@@ -1454,17 +1455,17 @@ function renderStandingsPoster(payload, team) {
         ? `background:${team.highlight};border:1.5px solid ${team.accent};`
         : `background:rgba(15,23,42,0.38);border:1px solid rgba(255,255,255,0.12);`;
       const logoImg = r.logo
-        ? `<img src="${escapeHtml(r.logo)}" style="width:36px;height:36px;object-fit:contain" onerror="this.style.display='none'"/>`
-        : `<span style="width:14px;height:14px;border-radius:50%;background:${r.highlight ? team.accent : "rgba(255,255,255,0.35)"};display:inline-block"></span>`;
+        ? `<img src="${escapeHtml(r.logo)}" style="width:28px;height:28px;object-fit:contain" onerror="this.style.display='none'"/>`
+        : `<span style="width:11px;height:11px;border-radius:50%;background:${r.highlight ? team.accent : "rgba(255,255,255,0.35)"};display:inline-block"></span>`;
       return `
-      <div style="display:grid;grid-template-columns:64px 1fr 84px 96px 104px;align-items:center;padding:13px 18px;border-radius:18px;${rowBg}">
-        <div style="font-size:24px;font-weight:900;color:${r.highlight ? team.accent : "#fff"};text-align:center">${escapeHtml(r.rank)}</div>
-        <div style="display:flex;align-items:center;gap:14px;font-size:24px;font-weight:${r.highlight ? "900" : "700"};overflow:hidden;white-space:nowrap">
+      <div style="display:grid;grid-template-columns:54px 1fr 72px 84px 92px;align-items:center;padding:8px 14px;border-radius:14px;${rowBg}">
+        <div style="font-size:20px;font-weight:900;color:${r.highlight ? team.accent : "#fff"};text-align:center">${escapeHtml(r.rank)}</div>
+        <div style="display:flex;align-items:center;gap:10px;font-size:20px;font-weight:${r.highlight ? "900" : "700"};overflow:hidden;white-space:nowrap">
           ${logoImg}<span>${escapeHtml(r.name)}</span>
         </div>
-        <div style="font-size:22px;font-weight:700;text-align:center;color:rgba(255,255,255,0.82)">${escapeHtml(r.played)}</div>
-        <div dir="ltr" style="font-size:22px;font-weight:700;text-align:center;color:rgba(255,255,255,0.88)">${escapeHtml(r.gd)}</div>
-        <div style="font-size:26px;font-weight:900;text-align:center;color:${team.accent}">${escapeHtml(r.pts)}</div>
+        <div style="font-size:19px;font-weight:700;text-align:center;color:rgba(255,255,255,0.82)">${escapeHtml(r.played)}</div>
+        <div dir="ltr" style="font-size:19px;font-weight:700;text-align:center;color:rgba(255,255,255,0.88)">${escapeHtml(r.gd)}</div>
+        <div style="font-size:22px;font-weight:900;text-align:center;color:${team.accent}">${escapeHtml(r.pts)}</div>
       </div>`;
     })
     .join("");
@@ -1473,11 +1474,12 @@ function renderStandingsPoster(payload, team) {
     .map((f) => {
       const c = f.res === "W" ? "#22c55e" : f.res === "L" ? "#ef4444" : "#94a3b8";
       const lbl = f.res === "W" ? "برد" : f.res === "L" ? "باخت" : "مساوی";
+      const scoreDisplay = f.gf !== undefined && f.ga !== undefined ? `${f.gf} - ${f.ga}` : String(f.score || "");
       return `
-      <div style="flex:1;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.18);border-radius:18px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:6px">
-        <div style="background:${c};color:#0f172a;font-size:18px;font-weight:900;padding:3px 14px;border-radius:999px">${lbl}</div>
-        <div style="font-size:22px;font-weight:900" dir="ltr">${escapeHtml(f.score)}</div>
-        <div style="font-size:17px;font-weight:700;color:rgba(255,255,255,0.82);text-align:center;white-space:nowrap;overflow:hidden;max-width:150px">${escapeHtml(f.opp)}</div>
+      <div style="flex:1;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.18);border-radius:14px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:4px">
+        <div style="background:${c};color:#0f172a;font-size:15px;font-weight:900;padding:2px 12px;border-radius:999px">${lbl}</div>
+        <div style="font-size:19px;font-weight:900">${escapeHtml(scoreDisplay)}</div>
+        <div style="font-size:15px;font-weight:700;color:rgba(255,255,255,0.82);text-align:center;white-space:nowrap;overflow:hidden;max-width:145px">${escapeHtml(f.opp)}</div>
       </div>`;
     })
     .join("");
@@ -1490,8 +1492,8 @@ function renderStandingsPoster(payload, team) {
       </div>
       <div class="pill">STANDINGS</div>
     </div>
-    <div style="display:flex;flex-direction:column;gap:10px;margin:18px 0">
-      <div style="display:grid;grid-template-columns:64px 1fr 84px 96px 104px;padding:8px 18px;font-size:20px;font-weight:900;color:rgba(255,255,255,0.72)">
+    <div style="display:flex;flex-direction:column;gap:6px;margin:10px 0">
+      <div style="display:grid;grid-template-columns:54px 1fr 72px 84px 92px;padding:4px 14px;font-size:17px;font-weight:900;color:rgba(255,255,255,0.72)">
         <div style="text-align:center">رتبه</div>
         <div>باشگاه</div>
         <div style="text-align:center">بازی</div>
@@ -1502,13 +1504,13 @@ function renderStandingsPoster(payload, team) {
     </div>
     ${
       formHtml
-        ? `<div class="glass-box" style="padding:18px 20px">
-            <div style="font-size:21px;font-weight:900;margin-bottom:12px;color:${team.accent}">🔥 فرم ۵ بازی اخیر ${escapeHtml(team.nameFa)}</div>
-            <div style="display:flex;gap:12px">${formHtml}</div>
+        ? `<div class="glass-box" style="padding:12px 16px">
+            <div style="font-size:18px;font-weight:900;margin-bottom:8px;color:${team.accent}">🔥 فرم ۵ بازی اخیر ${escapeHtml(team.nameFa)}</div>
+            <div style="display:flex;gap:10px">${formHtml}</div>
           </div>`
         : ""
     }`;
-  return baseGlassShell(team, 1350, body);
+  return baseGlassShell(team, body);
 }
 
 function renderLineupPitchPoster(payload, team) {
@@ -1517,11 +1519,11 @@ function renderLineupPitchPoster(payload, team) {
       const players = row
         .map(
           (p) => `
-          <div style="display:flex;flex-direction:column;align-items:center;gap:8px;width:185px">
-            <div style="width:74px;height:74px;border-radius:50%;background:rgba(15,23,42,0.78);border:3px solid ${team.accent};display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;color:#fff;box-shadow:0 8px 22px rgba(0,0,0,0.45)">
+          <div style="display:flex;flex-direction:column;align-items:center;gap:5px;width:175px">
+            <div style="width:58px;height:58px;border-radius:50%;background:rgba(15,23,42,0.82);border:2.5px solid ${team.accent};display:flex;align-items:center;justify-content:center;font-size:23px;font-weight:900;color:#fff;box-shadow:0 6px 16px rgba(0,0,0,0.45)">
               ${escapeHtml(p.jersey || "•")}
             </div>
-            <div style="background:rgba(15,23,42,0.76);border:1px solid rgba(255,255,255,0.22);padding:5px 12px;border-radius:12px;font-size:19px;font-weight:900;text-align:center;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+            <div style="background:rgba(15,23,42,0.8);border:1px solid rgba(255,255,255,0.22);padding:3px 10px;border-radius:10px;font-size:16px;font-weight:900;text-align:center;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               ${escapeHtml(p.name)}
             </div>
           </div>`
@@ -1532,7 +1534,7 @@ function renderLineupPitchPoster(payload, team) {
     .join("");
 
   const subsText = (payload.subs || []).length
-    ? `<div class="glass-box" style="padding:16px 22px;font-size:20px;line-height:1.6">
+    ? `<div class="glass-box" style="padding:12px 18px;font-size:17px;line-height:1.5">
          <span style="color:${team.accent};font-weight:900">🪑 نیمکت‌نشین‌ها: </span>
          <span>${escapeHtml(payload.subs.join("  •  "))}</span>
        </div>`
@@ -1544,31 +1546,31 @@ function renderLineupPitchPoster(payload, team) {
         <div class="title-lg">🏟️ ترکیب رسمی ${escapeHtml(payload.teamName)}</div>
         <div class="sub-lg">${payload.oppName ? `مقابل ${escapeHtml(payload.oppName)} • ` : ""}${escapeHtml(payload.league || "")}</div>
       </div>
-      <div class="pill" dir="ltr" style="color:${team.accent};font-size:28px">${escapeHtml(payload.formation || "4-3-3")}</div>
+      <div class="pill" dir="ltr" style="color:${team.accent};font-size:24px">${escapeHtml(payload.formation || "4-3-3")}</div>
     </div>
-    <div style="position:relative;flex:1;margin:20px 0;border-radius:32px;background:linear-gradient(180deg, rgba(16,185,129,0.26) 0%, rgba(5,150,105,0.18) 50%, rgba(16,185,129,0.28) 100%);border:2.5px solid rgba(255,255,255,0.34);overflow:hidden;display:flex;flex-direction:column;justify-content:space-around;padding:34px 20px">
+    <div style="position:relative;flex:1;margin:14px 0;border-radius:28px;background:linear-gradient(180deg, rgba(16,185,129,0.26) 0%, rgba(5,150,105,0.18) 50%, rgba(16,185,129,0.28) 100%);border:2px solid rgba(255,255,255,0.34);overflow:hidden;display:flex;flex-direction:column;justify-content:space-around;padding:22px 16px">
       <div style="position:absolute;top:50%;left:0;right:0;height:2px;background:rgba(255,255,255,0.28)"></div>
-      <div style="position:absolute;top:50%;left:50%;width:190px;height:190px;border-radius:50%;border:2px solid rgba(255,255,255,0.28);transform:translate(-50%,-50%)"></div>
-      <div style="position:absolute;top:0;left:50%;width:380px;height:130px;border:2px solid rgba(255,255,255,0.25);border-top:none;transform:translateX(-50%)"></div>
-      <div style="position:absolute;bottom:0;left:50%;width:380px;height:130px;border:2px solid rgba(255,255,255,0.25);border-bottom:none;transform:translateX(-50%)"></div>
+      <div style="position:absolute;top:50%;left:50%;width:160px;height:160px;border-radius:50%;border:2px solid rgba(255,255,255,0.28);transform:translate(-50%,-50%)"></div>
+      <div style="position:absolute;top:0;left:50%;width:340px;height:105px;border:2px solid rgba(255,255,255,0.25);border-top:none;transform:translateX(-50%)"></div>
+      <div style="position:absolute;bottom:0;left:50%;width:340px;height:105px;border:2px solid rgba(255,255,255,0.25);border-bottom:none;transform:translateX(-50%)"></div>
       <div style="position:relative;z-index:2;height:100%;display:flex;flex-direction:column;justify-content:space-between">
         ${rowsHtml}
       </div>
     </div>
     ${subsText}`;
-  return baseGlassShell(team, 1350, body);
+  return baseGlassShell(team, body);
 }
 
 function renderStatsPoster(payload, team) {
   const logoHtml = (url) =>
     url
-      ? `<img src="${escapeHtml(url)}" style="width:92px;height:92px;object-fit:contain" onerror="this.style.display='none'"/>`
+      ? `<img src="${escapeHtml(url)}" style="width:74px;height:74px;object-fit:contain" onerror="this.style.display='none'"/>`
       : "";
 
   const eventsHtml = (payload.events || []).length
-    ? `<div class="glass-box" style="padding:18px 24px">
-         <div style="font-size:21px;font-weight:900;color:${team.accent};margin-bottom:10px">🥅 گلزنان و اتفاقات مهم</div>
-         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;font-size:21px;font-weight:700">
+    ? `<div class="glass-box" style="padding:12px 18px">
+         <div style="font-size:18px;font-weight:900;color:${team.accent};margin-bottom:6px">🥅 گلزنان و اتفاقات مهم</div>
+         <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;font-size:18px;font-weight:700">
            ${payload.events.map((e) => `<div>${escapeHtml(e)}</div>`).join("")}
          </div>
        </div>`
@@ -1578,66 +1580,71 @@ function renderStatsPoster(payload, team) {
     ? (payload.stats || [])
         .map(
           (s) => `
-          <div style="display:flex;flex-direction:column;gap:8px">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:23px;font-weight:900">
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:20px;font-weight:900">
               <span style="color:${team.accent}">${escapeHtml(s.homeVal)}</span>
-              <span style="font-size:21px;color:rgba(255,255,255,0.88)">${escapeHtml(s.label)}</span>
+              <span style="font-size:18px;color:rgba(255,255,255,0.88)">${escapeHtml(s.label)}</span>
               <span style="color:#38bdf8">${escapeHtml(s.awayVal)}</span>
             </div>
-            <div style="width:100%;height:18px;border-radius:999px;background:rgba(255,255,255,0.12);overflow:hidden;display:flex">
+            <div style="width:100%;height:14px;border-radius:999px;background:rgba(255,255,255,0.12);overflow:hidden;display:flex">
               <div style="width:${s.homePct}%;background:${team.accent};height:100%"></div>
               <div style="flex:1;background:#38bdf8;height:100%"></div>
             </div>
           </div>`
         )
         .join("")
-    : `<div style="text-align:center;font-size:24px;color:rgba(255,255,255,0.75);padding:40px 0">آمار جزئی این مسابقه هنوز ثبت نشده است.</div>`;
+    : `<div style="text-align:center;font-size:21px;color:rgba(255,255,255,0.75);padding:30px 0">آمار جزئی این مسابقه هنوز ثبت نشده است.</div>`;
 
+  // در RTL: میزبان سمت راست و گل میزبان سمت راست؛ مهمان سمت چپ و گل مهمان سمت چپ
   const body = `
     <div class="top">
       <div class="pill">${escapeHtml(payload.statusLabel || "آمار مسابقه")}</div>
-      <div style="font-size:24px;font-weight:900">${escapeHtml(payload.league || "")}</div>
+      <div style="font-size:22px;font-weight:900">${escapeHtml(payload.league || "")}</div>
     </div>
-    <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;padding:24px 28px;margin-top:16px">
-      <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px">
+    <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;padding:16px 22px;margin-top:12px">
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:8px">
         ${logoHtml(payload.homeLogo)}
-        <div style="font-size:28px;font-weight:900;text-align:center">${escapeHtml(payload.home)}</div>
+        <div style="font-size:24px;font-weight:900;text-align:center">${escapeHtml(payload.home)}</div>
       </div>
-      <div style="font-size:74px;font-weight:900;color:${team.accent};padding:0 20px" dir="ltr">${escapeHtml(payload.homeScore)} - ${escapeHtml(payload.awayScore)}</div>
-      <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px">
+      <div style="display:flex;align-items:center;gap:14px;font-size:66px;font-weight:900;color:${team.accent};padding:0 16px">
+        <span>${escapeHtml(payload.homeScore)}</span>
+        <span style="font-size:44px;color:rgba(255,255,255,0.65)">-</span>
+        <span>${escapeHtml(payload.awayScore)}</span>
+      </div>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:8px">
         ${logoHtml(payload.awayLogo)}
-        <div style="font-size:28px;font-weight:900;text-align:center">${escapeHtml(payload.away)}</div>
+        <div style="font-size:24px;font-weight:900;text-align:center">${escapeHtml(payload.away)}</div>
       </div>
     </div>
     ${eventsHtml}
-    <div class="glass-box" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:24px;margin:16px 0">
+    <div class="glass-box" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;margin:12px 0">
       ${barsHtml}
     </div>`;
-  return baseGlassShell(team, 1350, body);
+  return baseGlassShell(team, body);
 }
 
 function renderSchedulePoster(payload, team) {
   const rows = (payload.items || [])
     .map((it) => {
       const logo = it.oppLogo
-        ? `<img src="${escapeHtml(it.oppLogo)}" style="width:66px;height:66px;object-fit:contain" onerror="this.style.display='none'"/>`
-        : `<div style="width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:center;font-size:28px">⚽</div>`;
+        ? `<img src="${escapeHtml(it.oppLogo)}" style="width:52px;height:52px;object-fit:contain" onerror="this.style.display='none'"/>`
+        : `<div style="width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:center;font-size:24px">⚽</div>`;
       const haBadge = it.isHome ? "🏠 میزبان" : "✈️ مهمان";
       return `
-      <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 26px">
-        <div style="display:flex;align-items:center;gap:18px;flex:1">
+      <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px">
+        <div style="display:flex;align-items:center;gap:14px;flex:1">
           ${logo}
           <div>
-            <div style="font-size:30px;font-weight:900">${escapeHtml(it.opp)}</div>
-            <div style="font-size:20px;font-weight:700;color:rgba(255,255,255,0.78);margin-top:4px">
+            <div style="font-size:25px;font-weight:900">${escapeHtml(it.opp)}</div>
+            <div style="font-size:17px;font-weight:700;color:rgba(255,255,255,0.78);margin-top:3px">
               ${haBadge} • 🏆 ${escapeHtml(it.league)} (${escapeHtml(it.matchTypeShort || "رسمی")})
             </div>
-            ${it.statusLabel ? `<div style="font-size:19px;color:${team.accent};font-weight:900;margin-top:4px">${escapeHtml(it.statusLabel)}</div>` : ""}
+            ${it.statusLabel ? `<div style="font-size:16px;color:${team.accent};font-weight:900;margin-top:2px">${escapeHtml(it.statusLabel)}</div>` : ""}
           </div>
         </div>
-        <div style="text-align:left;background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.2);padding:12px 20px;border-radius:18px;min-width:215px">
-          <div style="font-size:21px;font-weight:900;color:${team.accent}">${escapeHtml(it.dateFa)}</div>
-          <div style="font-size:23px;font-weight:900;margin-top:4px">⏰ ${escapeHtml(it.timeFa)}</div>
+        <div style="text-align:left;background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.2);padding:9px 16px;border-radius:14px;min-width:195px">
+          <div style="font-size:18px;font-weight:900;color:${team.accent}">${escapeHtml(it.dateFa)}</div>
+          <div style="font-size:20px;font-weight:900;margin-top:2px">⏰ ${escapeHtml(it.timeFa)}</div>
         </div>
       </div>`;
     })
@@ -1651,30 +1658,37 @@ function renderSchedulePoster(payload, team) {
       </div>
       <div class="pill">FIXTURES</div>
     </div>
-    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:18px;margin:18px 0">
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px;margin:12px 0">
       ${rows}
     </div>`;
-  return baseGlassShell(team, 1350, body);
+  return baseGlassShell(team, body);
 }
 
 function renderH2HPoster(payload, team) {
   const logoHtml = (url) =>
     url
-      ? `<img src="${escapeHtml(url)}" style="width:86px;height:86px;object-fit:contain" onerror="this.style.display='none'"/>`
+      ? `<img src="${escapeHtml(url)}" style="width:68px;height:68px;object-fit:contain" onerror="this.style.display='none'"/>`
       : "";
 
+  // در RTL: تیم میزبان سمت راست و گل میزبان سمت راست؛ تیم مهمان سمت چپ و گل مهمان سمت چپ
   const rows = (payload.meetings || [])
-    .map(
-      (m) => `
-      <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;padding:20px 24px">
-        <div style="flex:1;font-size:25px;font-weight:900;text-align:right">${escapeHtml(m.home)}</div>
-        <div style="display:flex;flex-direction:column;align-items:center;min-width:220px">
-          <div dir="ltr" style="font-size:34px;font-weight:900;color:${team.accent}">${escapeHtml(m.score)}</div>
-          <div style="font-size:17px;color:rgba(255,255,255,0.75)">${escapeHtml(m.league)}${m.dateFa ? ` • ${escapeHtml(m.dateFa)}` : ""}</div>
+    .map((m) => {
+      const hScore = m.homeScore !== undefined ? m.homeScore : String(m.score || "").split("-")[0]?.trim() || "0";
+      const aScore = m.awayScore !== undefined ? m.awayScore : String(m.score || "").split("-")[1]?.trim() || "0";
+      return `
+      <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;padding:13px 20px">
+        <div style="flex:1;font-size:22px;font-weight:900;text-align:right">${escapeHtml(m.home)}</div>
+        <div style="display:flex;flex-direction:column;align-items:center;min-width:225px">
+          <div style="display:flex;align-items:center;gap:12px;font-size:29px;font-weight:900;color:${team.accent}">
+            <span>${escapeHtml(hScore)}</span>
+            <span style="font-size:21px;color:rgba(255,255,255,0.65)">-</span>
+            <span>${escapeHtml(aScore)}</span>
+          </div>
+          <div style="font-size:15px;color:rgba(255,255,255,0.75)">${escapeHtml(m.league)}${m.dateFa ? ` • ${escapeHtml(m.dateFa)}` : ""}</div>
         </div>
-        <div style="flex:1;font-size:25px;font-weight:900;text-align:left">${escapeHtml(m.away)}</div>
-      </div>`
-    )
+        <div style="flex:1;font-size:22px;font-weight:900;text-align:left">${escapeHtml(m.away)}</div>
+      </div>`;
+    })
     .join("");
 
   const body = `
@@ -1685,26 +1699,26 @@ function renderH2HPoster(payload, team) {
       </div>
       <div class="pill">HEAD TO HEAD</div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin:20px 0">
-      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;gap:10px;border-color:${team.accent}">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin:14px 0">
+      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-color:${team.accent};padding:14px">
         ${logoHtml(payload.homeLogo)}
-        <div style="font-size:58px;font-weight:900;color:${team.accent}">${escapeHtml(payload.homeWins)}</div>
-        <div style="font-size:21px;font-weight:900;text-align:center">برد ${escapeHtml(payload.home)}</div>
+        <div style="font-size:48px;font-weight:900;color:${team.accent};line-height:1.1">${escapeHtml(payload.homeWins)}</div>
+        <div style="font-size:19px;font-weight:900;text-align:center">برد ${escapeHtml(payload.home)}</div>
       </div>
-      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px">
-        <div style="font-size:58px;font-weight:900;color:#cbd5e1">${escapeHtml(payload.draws)}</div>
-        <div style="font-size:22px;font-weight:900">مساوی</div>
+      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px">
+        <div style="font-size:48px;font-weight:900;color:#cbd5e1;line-height:1.1">${escapeHtml(payload.draws)}</div>
+        <div style="font-size:20px;font-weight:900">مساوی</div>
       </div>
-      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;gap:10px;border-color:#38bdf8">
+      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-color:#38bdf8;padding:14px">
         ${logoHtml(payload.awayLogo)}
-        <div style="font-size:58px;font-weight:900;color:#38bdf8">${escapeHtml(payload.awayWins)}</div>
-        <div style="font-size:21px;font-weight:900;text-align:center">برد ${escapeHtml(payload.away)}</div>
+        <div style="font-size:48px;font-weight:900;color:#38bdf8;line-height:1.1">${escapeHtml(payload.awayWins)}</div>
+        <div style="font-size:19px;font-weight:900;text-align:center">برد ${escapeHtml(payload.away)}</div>
       </div>
     </div>
-    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px">
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:10px">
       ${rows}
     </div>`;
-  return baseGlassShell(team, 1350, body);
+  return baseGlassShell(team, body);
 }
 
 function renderScorersPoster(payload, team) {
@@ -1713,21 +1727,21 @@ function renderScorersPoster(payload, team) {
       ? (items || [])
           .map(
             (x, i) => `
-            <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);padding:13px 20px;border-radius:18px">
-              <div style="display:flex;align-items:center;gap:16px">
-                <div style="width:40px;height:40px;border-radius:12px;background:rgba(15,23,42,0.6);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:${unitColor}">${i + 1}</div>
-                <div>
-                  <div style="font-size:24px;font-weight:900">${escapeHtml(x.name)}</div>
-                  <div style="font-size:18px;color:rgba(255,255,255,0.75)">${escapeHtml(x.team)}</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);padding:13px 14px;border-radius:16px;gap:10px">
+              <div style="display:flex;align-items:center;gap:12px;overflow:hidden">
+                <div style="min-width:34px;height:34px;border-radius:10px;background:rgba(15,23,42,0.65);display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:900;color:${unitColor}">${i + 1}</div>
+                <div style="overflow:hidden">
+                  <div style="font-size:20px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(x.name)}</div>
+                  <div style="font-size:16px;color:rgba(255,255,255,0.75);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(x.team)}</div>
                 </div>
               </div>
-              <div style="background:rgba(15,23,42,0.55);border:1.5px solid ${unitColor};padding:6px 20px;border-radius:14px;font-size:24px;font-weight:900;color:${unitColor}">
+              <div style="background:rgba(15,23,42,0.6);border:1.5px solid ${unitColor};padding:5px 14px;border-radius:12px;font-size:20px;font-weight:900;color:${unitColor};white-space:nowrap">
                 ${escapeHtml(x.count)} ${unitLabel}
               </div>
             </div>`
           )
           .join("")
-      : `<div style="text-align:center;font-size:21px;color:rgba(255,255,255,0.68);padding:16px 0">آمار ثبت نشده</div>`;
+      : `<div style="text-align:center;font-size:19px;color:rgba(255,255,255,0.68);padding:30px 0">آمار ثبت نشده</div>`;
 
   const body = `
     <div class="top">
@@ -1737,17 +1751,21 @@ function renderScorersPoster(payload, team) {
       </div>
       <div class="pill">TOP LEADERS</div>
     </div>
-    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:20px;margin:16px 0">
-      <div class="glass-box" style="display:flex;flex-direction:column;gap:10px">
-        <div style="font-size:24px;font-weight:900;color:${team.accent};margin-bottom:4px">⚽ برترین گلزنان</div>
-        ${renderList(payload.goals, team.accent, "گل")}
+    <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:16px 0">
+      <div class="glass-box" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+        <div style="font-size:22px;font-weight:900;color:${team.accent};text-align:center;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.15)">⚽ برترین گلزنان</div>
+        <div style="flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:8px">
+          ${renderList(payload.goals, team.accent, "گل")}
+        </div>
       </div>
-      <div class="glass-box" style="display:flex;flex-direction:column;gap:10px">
-        <div style="font-size:24px;font-weight:900;color:#38bdf8;margin-bottom:4px">🎯 برترین پاسورها</div>
-        ${renderList(payload.assists, "#38bdf8", "پاس")}
+      <div class="glass-box" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+        <div style="font-size:22px;font-weight:900;color:#38bdf8;text-align:center;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.15)">🎯 برترین پاسورها</div>
+        <div style="flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:8px">
+          ${renderList(payload.assists, "#38bdf8", "پاس")}
+        </div>
       </div>
     </div>`;
-  return baseGlassShell(team, 1350, body);
+  return baseGlassShell(team, body);
 }
 
 function renderPosterHtml(payload) {
@@ -1783,11 +1801,11 @@ async function buildSignedPosterUrl(env, cfg, baseUrl, payload) {
   return `${baseUrl}?poster=1&d=${d}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
 }
 
-async function sendPosterPhoto(cfg, chatId, posterUrl, caption, height = 1080, replyMarkup = null) {
+async function sendPosterPhoto(cfg, chatId, posterUrl, caption, replyMarkup = null) {
   const renderers = [
-    `https://image.thum.io/get/width/1080/crop/${height}/wait/3/noanimate/${posterUrl}`,
-    `https://image.thum.io/get/width/1080/crop/${height}/noanimate/${posterUrl}`,
-    `https://s0.wp.com/mshots/v1/${encodeURIComponent(posterUrl)}?w=1080&h=${height}`,
+    `https://image.thum.io/get/width/1080/crop/1080/wait/3/noanimate/${posterUrl}`,
+    `https://image.thum.io/get/width/1080/crop/1080/noanimate/${posterUrl}`,
+    `https://s0.wp.com/mshots/v1/${encodeURIComponent(posterUrl)}?w=1080&h=1080`,
   ];
   for (const shotUrl of renderers) {
     try {
@@ -1811,10 +1829,10 @@ async function sendPosterPhoto(cfg, chatId, posterUrl, caption, height = 1080, r
   return false;
 }
 
-async function renderAndSendPoster(env, cfg, chatId, baseUrl, payload, caption, height = 1350, replyMarkup = null) {
+async function renderAndSendPoster(env, cfg, chatId, baseUrl, payload, caption, replyMarkup = null) {
   const waitMsg = await tg(cfg, "sendMessage", { chat_id: chatId, text: "🖼️ در حال طراحی پوستر شیشه‌ای..." });
   const posterUrl = await buildSignedPosterUrl(env, cfg, baseUrl, payload);
-  const ok = await sendPosterPhoto(cfg, chatId, posterUrl, caption, height, replyMarkup);
+  const ok = await sendPosterPhoto(cfg, chatId, posterUrl, caption, replyMarkup);
   if (waitMsg?.result?.message_id) {
     await tg(cfg, "deleteMessage", { chat_id: chatId, message_id: waitMsg.result.message_id });
   }
@@ -2138,7 +2156,6 @@ async function handleUpdate(env, update, baseUrl) {
         baseUrl,
         payload,
         `🏆 ${payload.title}`,
-        1350,
         { inline_keyboard: [[{ text: "🔄 بروزرسانی جدول", callback_data: `st:${teamKey}:1` }]] }
       );
       return;
@@ -2159,7 +2176,6 @@ async function handleUpdate(env, update, baseUrl) {
         baseUrl,
         payload,
         `🗓️ ${payload.title}`,
-        1350,
         { inline_keyboard: [[{ text: "🔄 بروزرسانی برنامه", callback_data: `sch:${teamKey}:1` }]] }
       );
       return;
@@ -2180,7 +2196,6 @@ async function handleUpdate(env, update, baseUrl) {
         baseUrl,
         payload,
         `👟 ${payload.title}`,
-        1350,
         { inline_keyboard: [[{ text: "🔄 بروزرسانی گلزنان", callback_data: `sc:${teamKey}:1` }]] }
       );
       return;
@@ -2214,7 +2229,6 @@ async function handleUpdate(env, update, baseUrl) {
         baseUrl,
         payload,
         `⚔️ تقابل رو در رو: ${ev.home} 🆚 ${ev.away}`,
-        1350,
         { inline_keyboard: [[{ text: "🔄 بروزرسانی H2H", callback_data: `h2h:${teamKey}:${type}:1` }]] }
       );
       return;
@@ -2232,7 +2246,7 @@ async function handleUpdate(env, update, baseUrl) {
         });
         return;
       }
-      await renderAndSendPoster(env, cfg, chatId, baseUrl, luData.payload, luData.caption, 1350);
+      await renderAndSendPoster(env, cfg, chatId, baseUrl, luData.payload, luData.caption);
       return;
     }
 
@@ -2295,8 +2309,7 @@ async function handleUpdate(env, update, baseUrl) {
         chatId,
         baseUrl,
         payload,
-        `🏟️ ${payload.teamName} مقابل ${opp} (${payload.formation})`,
-        1350
+        `🏟️ ${payload.teamName} مقابل ${opp} (${payload.formation})`
       );
       return;
     }
@@ -2317,7 +2330,6 @@ async function handleUpdate(env, update, baseUrl) {
         baseUrl,
         statsPayload,
         `📊 آمار بازی: ${statsPayload.home} ${statsPayload.homeScore} - ${statsPayload.awayScore} ${statsPayload.away}`,
-        1350,
         { inline_keyboard: [[{ text: "🔄 بروزرسانی لحظه‌ای آمار", callback_data: `lv:${eventId}:${leagueSlug || "all"}` }]] }
       );
       return;
@@ -2346,8 +2358,7 @@ async function handleUpdate(env, update, baseUrl) {
         chatId,
         baseUrl,
         payload,
-        `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`,
-        1080
+        `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`
       );
       return;
     }
@@ -2424,8 +2435,7 @@ async function handleUpdate(env, update, baseUrl) {
       chatId,
       baseUrl,
       payload,
-      `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`,
-      1080
+      `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`
     );
   }
 }
