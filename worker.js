@@ -163,8 +163,126 @@ function translateTeamName(name) {
 }
 
 function translateLeagueAndType(leagueName, leagueSlug = "") {
-  const txt = `${leagueName || ""} ${leagueSlug \vert{}\vert{} ""}`.toLowerCase(); const isFriendly = /friendly\vert{}exhibition\vert{}gamper\vert{}preseason\vert{}club friendl\vert{}international champions\vert{}دوستانه\vert{}تدارکاتی/i.test(txt);  let nameFa = leagueName \vert{}\vert{} "مسابقات فوتبال"; if (/champions league/i.test(txt) && /uefa/i.test(txt)) nameFa = "لیگ قهرمانان اروپا"; else if (/afc champions league elite/i.test(txt)) nameFa = "لیگ نخبگان آسیا"; else if (/afc champions/i.test(txt)) nameFa = "لیگ قهرمانان آسیا"; else if (/europa league/i.test(txt)) nameFa = "لیگ اروپا"; else if (/conference league/i.test(txt)) nameFa = "لیگ کنفرانس اروپا"; else if (/laliga\vert{}la liga\vert{}esp\.1\vert{}primera div/i.test(txt)) nameFa = "لالیگا اسپانیا"; else if (/copa del rey\vert{}esp\.copa/i.test(txt)) nameFa = "جام حذفی اسپانیا (کوپا دل ری)"; else if (/supercopa\vert{}super cup/i.test(txt) && /span\vert{}esp/i.test(txt)) nameFa = "سوپرجام اسپانیا"; else if (/persian gulf\vert{}iran.*pro league/i.test(txt)) nameFa = "لیگ برتر خلیج فارس"; else if (/hazfi/i.test(txt)) nameFa = "جام حذفی ایران"; else if (/club world cup/i.test(txt)) nameFa = "جام جهانی باشگاه‌ها"; else if (/joan gamper/i.test(txt)) nameFa = "جام خوان گمپر"; else if (isFriendly) nameFa = "بازی دوستانه باشگاهی";  return { leagueFa: nameFa, isFriendly, matchTypeFa: isFriendly ? "🤝 بازی دوستانه" : "🏆 بازی رسمی", matchTypeShort: isFriendly ? "بازی دوستانه" : "بازی رسمی", }; }  function parseMatchStatus(statusObj) { const type = statusObj?.type \vert{}\vert{} {}; const code = String(type.name \vert{}\vert{} "").toUpperCase(); const state = String(type.state \vert{}\vert{} "").toLowerCase(); const detail = String(type.shortDetail \vert{}\vert{} type.detail \vert{}\vert{} type.description \vert{}\vert{} ""); const clock = String(statusObj?.displayClock \vert{}\vert{} ""); const completed = Boolean(type.completed);  if (/DELAY/.test(code) \vert{}\vert{} /delay/i.test(detail)) { return { code: "DELAYED", isLive: false, isDelayed: true, completed: false, labelFa: "⏳ بازی با تأخیر همراه شده" }; } if (/POSTPONED/.test(code) \vert{}\vert{} /postpon/i.test(detail)) { return { code: "POSTPONED", isLive: false, isDelayed: true, completed: false, labelFa: "⚠️ بازی به تعویق افتاده (معوقه)" }; } if (/CANCEL/.test(code) \vert{}\vert{} /cancel/i.test(detail)) { return { code: "CANCELED", isLive: false, isDelayed: true, completed: false, labelFa: "❌ بازی لغو شده" }; } if (/SUSPENDED\vert{}ABANDONED/.test(code) \vert{}\vert{} /suspend\vert{}abandon/i.test(detail)) { return { code: "SUSPENDED", isLive: false, isDelayed: true, completed: false, labelFa: "⏸️ بازی متوقف شده" }; } if (/HALFTIME/.test(code)) { return { code: "HALFTIME", isLive: true, isDelayed: false, completed: false, labelFa: "⏸️ بین دو نیمه" }; } if (/SHOOTOUT\vert{}PEN/.test(code) && state === "in") { return { code: "SHOOTOUT", isLive: true, isDelayed: false, completed: false, labelFa: "🎯 زنده — ضربات پنالتی" }; } if (state === "in") { const minTxt = clock ? ` (دقیقه ${clock})` : "";
-    return { code: "LIVE", isLive: true, isDelayed: false, completed: false, labelFa: `🔴 زنده${minTxt}` }; } if (/FINAL_PEN\vert{}PEN/.test(code) && completed) { return { code: "FINAL_PEN", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی (ضربات پنالتی)" }; } if (/FINAL_AET\vert{}AET\vert{}OVERTIME/.test(code) && completed) { return { code: "FINAL_AET", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی (وقت اضافه)" }; } if (completed \vert{}\vert{} state === "post") { return { code: "FINAL", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی" }; } return { code: "SCHEDULED", isLive: false, isDelayed: false, completed: false, labelFa: "📅 برنامه‌ریزی‌شده" }; }  function timingSafeEqual(a, b) { if (typeof a !== "string" \vert{}\vert{} typeof b !== "string" \vert{}\vert{} a.length !== b.length) return false; let diff = 0; for (let i = 0; i < a.length; i++) diff \vert{}= a.charCodeAt(i) ^ b.charCodeAt(i); return diff === 0; }  function arrayBufferToBase64(buffer) { const bytes = new Uint8Array(buffer); let binary = ""; for (let i = 0; i < bytes.length; i += 0x8000) { binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); } return btoa(binary); }  function utf8ToBase64Url(str) { return arrayBufferToBase64(new TextEncoder().encode(str)) .replace(/\+/g, "-") .replace(/\//g, "_") .replace(/=+$/, ""); }  function base64UrlToUtf8(b64url) { const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/") + "==".slice(0, (4 - (b64url.length \% 4)) \% 4); const bin = atob(b64); return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))); }  async function signPayload(secret, payload, exp) { const key = await crypto.subtle.importKey( "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"] ); const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${payload}:${exp}`)); return arrayBufferToBase64(sig).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }  function escapeHtml(str) { return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }  function getConfig(env) { return { BOT_TOKEN: env.BOT_TOKEN \vert{}\vert{} "", ADMIN_ID: String(env.ADMIN_ID \vert{}\vert{} ""), WEBHOOK_SECRET: String(env.WEBHOOK_SECRET \vert{}\vert{} ""), TELEGRAM_API: `https://api.telegram.org/bot${env.BOT_TOKEN}`,
+  const txt = `${leagueName || ""} ${leagueSlug || ""}`.toLowerCase();
+  const isFriendly =
+    /friendly|exhibition|gamper|preseason|club friendl|international champions|دوستانه|تدارکاتی/i.test(txt);
+
+  let nameFa = leagueName || "مسابقات فوتبال";
+  if (/champions league/i.test(txt) && /uefa/i.test(txt)) nameFa = "لیگ قهرمانان اروپا";
+  else if (/afc champions league elite/i.test(txt)) nameFa = "لیگ نخبگان آسیا";
+  else if (/afc champions/i.test(txt)) nameFa = "لیگ قهرمانان آسیا";
+  else if (/europa league/i.test(txt)) nameFa = "لیگ اروپا";
+  else if (/conference league/i.test(txt)) nameFa = "لیگ کنفرانس اروپا";
+  else if (/laliga|la liga|esp\.1|primera div/i.test(txt)) nameFa = "لالیگا اسپانیا";
+  else if (/copa del rey|esp\.copa/i.test(txt)) nameFa = "جام حذفی اسپانیا (کوپا دل ری)";
+  else if (/supercopa|super cup/i.test(txt) && /span|esp/i.test(txt)) nameFa = "سوپرجام اسپانیا";
+  else if (/persian gulf|iran.*pro league/i.test(txt)) nameFa = "لیگ برتر خلیج فارس";
+  else if (/hazfi/i.test(txt)) nameFa = "جام حذفی ایران";
+  else if (/club world cup/i.test(txt)) nameFa = "جام جهانی باشگاه‌ها";
+  else if (/joan gamper/i.test(txt)) nameFa = "جام خوان گمپر";
+  else if (isFriendly) nameFa = "بازی دوستانه باشگاهی";
+
+  return {
+    leagueFa: nameFa,
+    isFriendly,
+    matchTypeFa: isFriendly ? "🤝 بازی دوستانه" : "🏆 بازی رسمی",
+    matchTypeShort: isFriendly ? "بازی دوستانه" : "بازی رسمی",
+  };
+}
+
+function parseMatchStatus(statusObj) {
+  const type = statusObj?.type || {};
+  const code = String(type.name || "").toUpperCase();
+  const state = String(type.state || "").toLowerCase();
+  const detail = String(type.shortDetail || type.detail || type.description || "");
+  const clock = String(statusObj?.displayClock || "");
+  const completed = Boolean(type.completed);
+
+  if (/DELAY/.test(code) || /delay/i.test(detail)) {
+    return { code: "DELAYED", isLive: false, isDelayed: true, completed: false, labelFa: "⏳ بازی با تأخیر همراه شده" };
+  }
+  if (/POSTPONED/.test(code) || /postpon/i.test(detail)) {
+    return { code: "POSTPONED", isLive: false, isDelayed: true, completed: false, labelFa: "⚠️ بازی به تعویق افتاده (معوقه)" };
+  }
+  if (/CANCEL/.test(code) || /cancel/i.test(detail)) {
+    return { code: "CANCELED", isLive: false, isDelayed: true, completed: false, labelFa: "❌ بازی لغو شده" };
+  }
+  if (/SUSPENDED|ABANDONED/.test(code) || /suspend|abandon/i.test(detail)) {
+    return { code: "SUSPENDED", isLive: false, isDelayed: true, completed: false, labelFa: "⏸️ بازی متوقف شده" };
+  }
+  if (/HALFTIME/.test(code)) {
+    return { code: "HALFTIME", isLive: true, isDelayed: false, completed: false, labelFa: "⏸️ بین دو نیمه" };
+  }
+  if (/SHOOTOUT|PEN/.test(code) && state === "in") {
+    return { code: "SHOOTOUT", isLive: true, isDelayed: false, completed: false, labelFa: "🎯 زنده — ضربات پنالتی" };
+  }
+  if (state === "in") {
+    const minTxt = clock ? ` (دقیقه ${clock})` : "";
+    return { code: "LIVE", isLive: true, isDelayed: false, completed: false, labelFa: `🔴 زنده${minTxt}` };
+  }
+  if (/FINAL_PEN|PEN/.test(code) && completed) {
+    return { code: "FINAL_PEN", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی (ضربات پنالتی)" };
+  }
+  if (/FINAL_AET|AET|OVERTIME/.test(code) && completed) {
+    return { code: "FINAL_AET", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی (وقت اضافه)" };
+  }
+  if (completed || state === "post") {
+    return { code: "FINAL", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی" };
+  }
+  return { code: "SCHEDULED", isLive: false, isDelayed: false, completed: false, labelFa: "📅 برنامه‌ریزی‌شده" };
+}
+
+function timingSafeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function utf8ToBase64Url(str) {
+  return arrayBufferToBase64(new TextEncoder().encode(str))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function base64UrlToUtf8(b64url) {
+  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/") + "==".slice(0, (4 - (b64url.length % 4)) % 4);
+  const bin = atob(b64);
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+
+async function signPayload(secret, payload, exp) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${payload}:${exp}`));
+  return arrayBufferToBase64(sig).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function escapeHtml(str) {
+  return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function getConfig(env) {
+  return {
+    BOT_TOKEN: env.BOT_TOKEN || "",
+    ADMIN_ID: String(env.ADMIN_ID || ""),
+    WEBHOOK_SECRET: String(env.WEBHOOK_SECRET || ""),
+    TELEGRAM_API: `https://api.telegram.org/bot${env.BOT_TOKEN}`,
   };
 }
 
@@ -232,8 +350,10 @@ function formatCountdownFa(targetTs) {
   const hours = Math.floor((totalMin % 1440) / 60);
   const mins = totalMin % 60;
   const parts = [];
-  if (days > 0) parts.push(`${days} روز`); if (hours > 0) parts.push(`${hours} ساعت`);
-  if (days === 0 && mins > 0) parts.push(`${mins} دقیقه`); return parts.length ? `⏳ ${parts.join(" و ")} تا شروع بازی` : "⏳ کمتر از یک دقیقه تا شروع!";
+  if (days > 0) parts.push(`${days} روز`);
+  if (hours > 0) parts.push(`${hours} ساعت`);
+  if (days === 0 && mins > 0) parts.push(`${mins} دقیقه`);
+  return parts.length ? `⏳ ${parts.join(" و ")} تا شروع بازی` : "⏳ کمتر از یک دقیقه تا شروع!";
 }
 
 async function fetchWithTimeout(url, ms = 8500, accept = "application/json") {
@@ -268,10 +388,12 @@ function getCompetitorLogo(c) {
 async function fetchEspnSchedule(espnTeamId, fixture = false) {
   const urls = fixture
     ? [
-        `https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule?fixture=true`, `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule?fixture=true`,
+        `https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule?fixture=true`,
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule?fixture=true`,
       ]
     : [
-        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule`, `https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule`,
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule`,
+        `https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule`,
       ];
 
   let lastErr = "ESPN پاسخ نداد";
@@ -340,10 +462,69 @@ async function fetchEspnSchedule(espnTeamId, fixture = false) {
 
       return { events: parsed, err: null };
     } catch (e) {
-      lastErr = `ESPN: ${e.message}`; } } return { events: [], err: lastErr }; }  async function fetchFromEspn(espnTeamId, type = "next") { const now = Date.now(); if (type === "next") { const { events, err } = await fetchEspnSchedule(espnTeamId, true); if (!events.length) return { event: null, err }; // اولویت: بازی زنده یا بازی‌های آینده (حتی اگر تأخیر/معوقه خورده باشن) const live = events.find((e) => e.status.isLive); if (live) return { event: live, err: null }; const upcoming = events .filter((e) => !e.completed && (e.ts === 0 \vert{}\vert{} e.ts > now - 4 * 3600 * 1000)) .sort((a, b) => a.ts - b.ts); return { event: upcoming[0] \vert{}\vert{} null, err: upcoming.length ? null : "بازی آینده‌ای ثبت نشده" }; } else { const { events, err } = await fetchEspnSchedule(espnTeamId, false); if (!events.length) return { event: null, err }; const finished = events.filter((e) => e.completed).sort((a, b) => b.ts - a.ts); return { event: finished[0] \vert{}\vert{} null, err: finished.length ? null : "بازی انجام‌شده‌ای ثبت نشده" }; } }  // --- جزئیات کامل یک بازی از ESPN (ترکیب، گلزنان، آمار و نتیجه زنده) --- async function fetchEspnSummary(eventId, leagueSlug = "all") { const slugs = Array.from(new Set([leagueSlug \vert{}\vert{} "all", "all", "esp.1", "uefa.champions", "esp.copa_del_rey"])); for (const sl of slugs) { try { const res = await fetchWithTimeout( `https://site.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(sl)}/summary?event=${encodeURIComponent(eventId)}` ); if (!res.ok) continue; const data = await res.json(); if (data && (data.header \vert{}\vert{} data.rosters \vert{}\vert{} data.boxscore \vert{}\vert{} data.keyEvents)) { return data; } } catch {} } return null; }  // --- دریافت اطلاعات از TheSportsDB (پرسپولیس + پشتیبان) --- async function fetchFromTsdb(tsdbId, type = "next", teamKey = "persepolis") { const endpoint = type === "next" ? "eventsnext.php" : "eventslast.php"; const keys = ["123", "3"]; let lastErr = "TSDB پاسخ نداد";  for (const apiKey of keys) { try { const res = await fetchWithTimeout( `https://www.thesportsdb.com/api/v1/json/${apiKey}/${endpoint}?id=${tsdbId}`
+      lastErr = `ESPN: ${e.message}`;
+    }
+  }
+  return { events: [], err: lastErr };
+}
+
+async function fetchFromEspn(espnTeamId, type = "next") {
+  const now = Date.now();
+  if (type === "next") {
+    const { events, err } = await fetchEspnSchedule(espnTeamId, true);
+    if (!events.length) return { event: null, err };
+    // اولویت: بازی زنده یا بازی‌های آینده (حتی اگر تأخیر/معوقه خورده باشن)
+    const live = events.find((e) => e.status.isLive);
+    if (live) return { event: live, err: null };
+    const upcoming = events
+      .filter((e) => !e.completed && (e.ts === 0 || e.ts > now - 4 * 3600 * 1000))
+      .sort((a, b) => a.ts - b.ts);
+    return { event: upcoming[0] || null, err: upcoming.length ? null : "بازی آینده‌ای ثبت نشده" };
+  } else {
+    const { events, err } = await fetchEspnSchedule(espnTeamId, false);
+    if (!events.length) return { event: null, err };
+    const finished = events.filter((e) => e.completed).sort((a, b) => b.ts - a.ts);
+    return { event: finished[0] || null, err: finished.length ? null : "بازی انجام‌شده‌ای ثبت نشده" };
+  }
+}
+
+// --- جزئیات کامل یک بازی از ESPN (ترکیب، گلزنان، آمار و نتیجه زنده) ---
+async function fetchEspnSummary(eventId, leagueSlug = "all") {
+  const slugs = Array.from(new Set([leagueSlug || "all", "all", "esp.1", "uefa.champions", "esp.copa_del_rey"]));
+  for (const sl of slugs) {
+    try {
+      const res = await fetchWithTimeout(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(sl)}/summary?event=${encodeURIComponent(eventId)}`
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data && (data.header || data.rosters || data.boxscore || data.keyEvents)) {
+        return data;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+// --- دریافت اطلاعات از TheSportsDB (پرسپولیس + پشتیبان) ---
+async function fetchFromTsdb(tsdbId, type = "next", teamKey = "persepolis") {
+  const endpoint = type === "next" ? "eventsnext.php" : "eventslast.php";
+  const keys = ["123", "3"];
+  let lastErr = "TSDB پاسخ نداد";
+
+  for (const apiKey of keys) {
+    try {
+      const res = await fetchWithTimeout(
+        `https://www.thesportsdb.com/api/v1/json/${apiKey}/${endpoint}?id=${tsdbId}`
       );
       if (!res.ok) {
-        lastErr = `TSDB HTTP ${res.status}`; continue; } const data = await res.json(); const list = type === "next" ? data?.events : data?.results; if (!Array.isArray(list) \vert{}\vert{} list.length === 0) { lastErr = `TSDB ${type} خالی است`;
+        lastErr = `TSDB HTTP ${res.status}`;
+        continue;
+      }
+      const data = await res.json();
+      const list = type === "next" ? data?.events : data?.results;
+      if (!Array.isArray(list) || list.length === 0) {
+        lastErr = `TSDB ${type} خالی است`;
         continue;
       }
 
@@ -354,7 +535,9 @@ async function fetchEspnSchedule(espnTeamId, fixture = false) {
           const isoDate = rawTs
             ? /([zZ]|[+-]\d{2}:?\d{2})$/.test(rawTs)
               ? rawTs
-              : `${rawTs}Z` : ev.dateEvent ? `${ev.dateEvent}T${cleanTime}Z`
+              : `${rawTs}Z`
+            : ev.dateEvent
+            ? `${ev.dateEvent}T${cleanTime}Z`
             : "";
           const ts = new Date(isoDate).getTime();
           const lg = translateLeagueAndType(ev.strLeague || "مسابقات");
@@ -443,26 +626,62 @@ function formatLineupMessage(summary, fallbackTitle = "") {
 
   let out = `📋 <b>ترکیب رسمی مسابقه</b>\n`;
   if (leagueRaw) out += `🏆 ${escapeHtml(lg.leagueFa)} (${lg.matchTypeShort})\n`;
-  else if (fallbackTitle) out += `⚽ ${escapeHtml(fallbackTitle)}\n`; if (venue) out += `🏟️ ${escapeHtml(venue)}\n`;
+  else if (fallbackTitle) out += `⚽ ${escapeHtml(fallbackTitle)}\n`;
+  if (venue) out += `🏟️ ${escapeHtml(venue)}\n`;
   out += `\n`;
 
   for (const side of valid) {
     const tName = translateTeamName(side.team?.displayName || side.team?.name || "");
-    const form = side.formation ? ` — سیستم: <code>${escapeHtml(side.formation)}</code>` : ""; const tag = side.homeAway === "home" ? "🏠" : "✈️"; out += `${tag} <b>${escapeHtml(tName)}</b>${form}\n`;
+    const form = side.formation ? ` — سیستم: <code>${escapeHtml(side.formation)}</code>` : "";
+    const tag = side.homeAway === "home" ? "🏠" : "✈️";
+    out += `${tag} <b>${escapeHtml(tName)}</b>${form}\n`;
 
     const starters = side.roster.filter((p) => p.starter);
     const subs = side.roster.filter((p) => !p.starter).slice(0, 7);
 
     starters.forEach((p, idx) => {
-      const num = p.jersey ? `#${p.jersey} ` : ""; const pos = p.position?.abbreviation ? ` (${p.position.abbreviation})` : "";
+      const num = p.jersey ? `#${p.jersey} ` : "";
+      const pos = p.position?.abbreviation ? ` (${p.position.abbreviation})` : "";
       const nm = p.athlete?.displayName || p.athlete?.shortName || "بازیکن";
-      out += `${idx + 1}.${escapeHtml(num)}${escapeHtml(nm)}${escapeHtml(pos)}\n`;
+      out += `${idx + 1}. ${escapeHtml(num)}${escapeHtml(nm)}${escapeHtml(pos)}\n`;
     });
 
     if (subs.length) {
       const subNames = subs.map((p) => p.athlete?.shortName || p.athlete?.displayName || "").filter(Boolean);
-      out += `🪑 <i>ذخیره‌ها: ${escapeHtml(subNames.join("، "))}</i>\n`; } out += `\n`; }  return out.trim(); }  // --- استخراج نتیجه زنده، گلزنان و آمار --- function formatLiveAndStatsMessage(summary) { const comp = summary?.header?.competitions?.[0]; if (!comp) return null; const homeObj = comp.competitors?.find((c) => c.homeAway === "home"); const awayObj = comp.competitors?.find((c) => c.homeAway === "away"); if (!homeObj \vert{}\vert{} !awayObj) return null;  const homeFa = translateTeamName(homeObj.team?.displayName \vert{}\vert{} homeObj.team?.name); const awayFa = translateTeamName(awayObj.team?.displayName \vert{}\vert{} awayObj.team?.name); const hScore = getCompetitorScore(homeObj) ?? "0"; const aScore = getCompetitorScore(awayObj) ?? "0"; const st = parseMatchStatus(comp.status); const lg = translateLeagueAndType(summary?.header?.league?.name \vert{}\vert{} "", summary?.header?.league?.slug \vert{}\vert{} ""); const venue = summary?.gameInfo?.venue?.fullName \vert{}\vert{} "";  let penLine = ""; if (homeObj.shootoutScore != null && awayObj.shootoutScore != null) { penLine = `\n🎯 پنالتی‌ها: <b>${homeObj.shootoutScore} - ${awayObj.shootoutScore}</b>`; }  let out = `⚡ <b>گزارش و آمار مسابقه</b>\n\n`; out += `🏆 ${escapeHtml(lg.leagueFa)} | ${lg.matchTypeFa}\n`; out += `📌 وضعیت: <b>${st.labelFa}</b>\n`;
-  if (venue) out += `🏟️ ورزشگاه: ${escapeHtml(venue)}\n`; out += `\n⚽ <b>${escapeHtml(homeFa)}  ${escapeHtml(hScore)} -${escapeHtml(aScore)}  ${escapeHtml(awayFa)}</b>${penLine}\n`;
+      out += `🪑 <i>ذخیره‌ها: ${escapeHtml(subNames.join("، "))}</i>\n`;
+    }
+    out += `\n`;
+  }
+
+  return out.trim();
+}
+
+// --- استخراج نتیجه زنده، گلزنان و آمار ---
+function formatLiveAndStatsMessage(summary) {
+  const comp = summary?.header?.competitions?.[0];
+  if (!comp) return null;
+  const homeObj = comp.competitors?.find((c) => c.homeAway === "home");
+  const awayObj = comp.competitors?.find((c) => c.homeAway === "away");
+  if (!homeObj || !awayObj) return null;
+
+  const homeFa = translateTeamName(homeObj.team?.displayName || homeObj.team?.name);
+  const awayFa = translateTeamName(awayObj.team?.displayName || awayObj.team?.name);
+  const hScore = getCompetitorScore(homeObj) ?? "0";
+  const aScore = getCompetitorScore(awayObj) ?? "0";
+  const st = parseMatchStatus(comp.status);
+  const lg = translateLeagueAndType(summary?.header?.league?.name || "", summary?.header?.league?.slug || "");
+  const venue = summary?.gameInfo?.venue?.fullName || "";
+
+  let penLine = "";
+  if (homeObj.shootoutScore != null && awayObj.shootoutScore != null) {
+    penLine = `\n🎯 پنالتی‌ها: <b>${homeObj.shootoutScore} - ${awayObj.shootoutScore}</b>`;
+  }
+
+  let out = `⚡ <b>گزارش و آمار مسابقه</b>\n\n`;
+  out += `🏆 ${escapeHtml(lg.leagueFa)} | ${lg.matchTypeFa}\n`;
+  out += `📌 وضعیت: <b>${st.labelFa}</b>\n`;
+  if (venue) out += `🏟️ ورزشگاه: ${escapeHtml(venue)}\n`;
+  out += `\n⚽ <b>${escapeHtml(homeFa)}  ${escapeHtml(hScore)} - ${escapeHtml(aScore)}  ${escapeHtml(awayFa)}</b>${penLine}\n`;
 
   // گلزنان و کارت‌های قرمز از keyEvents
   const keyEvents = Array.isArray(summary?.keyEvents) ? summary.keyEvents : [];
@@ -470,7 +689,7 @@ function formatLineupMessage(summary, fallbackTitle = "") {
   const redCards = [];
 
   for (const ke of keyEvents) {
-    const typeTxt = `${ke.type?.text \vert{}\vert{} ""} ${ke.type?.type || ""}`.toLowerCase();
+    const typeTxt = `${ke.type?.text || ""} ${ke.type?.type || ""}`.toLowerCase();
     const min = ke.clock?.displayValue || "";
     const player = ke.participants?.[0]?.athlete?.displayName || ke.shortText || "";
     const teamFa = ke.team?.displayName ? translateTeamName(ke.team.displayName) : "";
@@ -479,19 +698,119 @@ function formatLineupMessage(summary, fallbackTitle = "") {
       const extra = ke.ownGoal ? " (گل‌به‌خودی)" : ke.penaltyKick || /penalty/i.test(typeTxt) ? " (پنالتی)" : "";
       goals.push(`⚽ ${min ? `<code>${escapeHtml(min)}</code> ` : ""}<b>${escapeHtml(player)}</b>${extra}${teamFa ? ` — ${escapeHtml(teamFa)}` : ""}`);
     } else if (ke.redCard || /red card/i.test(typeTxt)) {
-      redCards.push(`🟥 ${min ? `<code>${escapeHtml(min)}</code> ` : ""}<b>${escapeHtml(player)}</b>${teamFa ? ` — ${escapeHtml(teamFa)}` : ""}`); } }  if (goals.length) { out += `\n🥅 <b>گلزنان:</b>\n${goals.join("\n")}\n`;
+      redCards.push(`🟥 ${min ? `<code>${escapeHtml(min)}</code> ` : ""}<b>${escapeHtml(player)}</b>${teamFa ? ` — ${escapeHtml(teamFa)}` : ""}`);
+    }
+  }
+
+  if (goals.length) {
+    out += `\n🥅 <b>گلزنان:</b>\n${goals.join("\n")}\n`;
   }
   if (redCards.length) {
-    out += `\n🟥 <b>کارت‌های قرمز:</b>\n${redCards.join("\n")}\n`; }  // آمار تیمی از boxscore const boxTeams = Array.isArray(summary?.boxscore?.teams) ? summary.boxscore.teams : []; const homeBox = boxTeams.find((b) => b.homeAway === "home") \vert{}\vert{} boxTeams[0]; const awayBox = boxTeams.find((b) => b.homeAway === "away") \vert{}\vert{} boxTeams[1];  const getStat = (box, names) => { const stats = Array.isArray(box?.statistics) ? box.statistics : []; for (const n of names) { const found = stats.find((s) => s.name === n \vert{}\vert{} (s.label \vert{}\vert{} "").toLowerCase() === n.toLowerCase()); if (found && found.displayValue !== undefined && found.displayValue !== "") return found.displayValue; } return null; };  if (homeBox && awayBox) { const statRows = [ { title: "مالکیت توپ", keys: ["possessionPct", "Possession"], suffix: "\%" }, { title: "کل شوت‌ها", keys: ["totalShots", "Shots"], suffix: "" }, { title: "شوت در چارچوب", keys: ["shotsOnTarget", "On Target"], suffix: "" }, { title: "کرنر", keys: ["wonCorners", "Corners"], suffix: "" }, { title: "خطا", keys: ["foulsCommitted", "Fouls"], suffix: "" }, ]; const lines = []; for (const row of statRows) { const hv = getStat(homeBox, row.keys); const av = getStat(awayBox, row.keys); if (hv !== null && av !== null) { const hs = row.suffix && !String(hv).includes(row.suffix) ? `${hv}${row.suffix}` : hv; const as = row.suffix && !String(av).includes(row.suffix) ? `${av}${row.suffix}` : av; lines.push(`• ${row.title}: <b>${escapeHtml(hs)}</b>  🆚  <b>${escapeHtml(as)}</b>`);
+    out += `\n🟥 <b>کارت‌های قرمز:</b>\n${redCards.join("\n")}\n`;
+  }
+
+  // آمار تیمی از boxscore
+  const boxTeams = Array.isArray(summary?.boxscore?.teams) ? summary.boxscore.teams : [];
+  const homeBox = boxTeams.find((b) => b.homeAway === "home") || boxTeams[0];
+  const awayBox = boxTeams.find((b) => b.homeAway === "away") || boxTeams[1];
+
+  const getStat = (box, names) => {
+    const stats = Array.isArray(box?.statistics) ? box.statistics : [];
+    for (const n of names) {
+      const found = stats.find((s) => s.name === n || (s.label || "").toLowerCase() === n.toLowerCase());
+      if (found && found.displayValue !== undefined && found.displayValue !== "") return found.displayValue;
+    }
+    return null;
+  };
+
+  if (homeBox && awayBox) {
+    const statRows = [
+      { title: "مالکیت توپ", keys: ["possessionPct", "Possession"], suffix: "%" },
+      { title: "کل شوت‌ها", keys: ["totalShots", "Shots"], suffix: "" },
+      { title: "شوت در چارچوب", keys: ["shotsOnTarget", "On Target"], suffix: "" },
+      { title: "کرنر", keys: ["wonCorners", "Corners"], suffix: "" },
+      { title: "خطا", keys: ["foulsCommitted", "Fouls"], suffix: "" },
+    ];
+    const lines = [];
+    for (const row of statRows) {
+      const hv = getStat(homeBox, row.keys);
+      const av = getStat(awayBox, row.keys);
+      if (hv !== null && av !== null) {
+        const hs = row.suffix && !String(hv).includes(row.suffix) ? `${hv}${row.suffix}` : hv;
+        const as = row.suffix && !String(av).includes(row.suffix) ? `${av}${row.suffix}` : av;
+        lines.push(`• ${row.title}: <b>${escapeHtml(hs)}</b>  🆚  <b>${escapeHtml(as)}</b>`);
       }
     }
     if (lines.length) {
-      out += `\n📊 <b>آمار بازی (${escapeHtml(homeFa)} 🆚 ${escapeHtml(awayFa)}):</b>\n${lines.join("\n")}\n`; } }  return out.trim(); }  // --- جدول رده‌بندی لالیگا + فرم ۵ بازی اخیر بارسلونا --- async function buildBarcaStandingsAndForm() { let out = `🏆 <b>جدول لالیگا و فرم ۵ بازی اخیر بارسلونا</b>\n\n`;  try { const res = await fetchWithTimeout("https://site.api.espn.com/apis/v2/sports/soccer/esp.1/standings"); if (res.ok) { const data = await res.json(); const entries = data?.children?.[0]?.standings?.entries \vert{}\vert{} data?.standings?.entries \vert{}\vert{} []; if (entries.length) { const getVal = (entry, names) => { for (const n of names) { const s = entry.stats?.find((x) => x.name === n); if (s !== undefined) return s.displayValue ?? s.value ?? "0"; } return "0"; };  const sorted = [...entries].sort((a, b) => Number(getVal(a, ["rank"])) - Number(getVal(b, ["rank"]))); const top = sorted.slice(0, 6); const barcaEntry = sorted.find((e) => String(e.team?.id) === "83"); const barcaInTop = top.some((e) => String(e.team?.id) === "83");  out += `📊 <b>بالای جدول لالیگا:</b>\n`; const renderRow = (e) => { const rank = getVal(e, ["rank"]); const pts = getVal(e, ["points"]); const gp = getVal(e, ["gamesPlayed"]); const gd = getVal(e, ["pointDifferential", "goalDifferential"]); const nameFa = translateTeamName(e.team?.displayName \vert{}\vert{} e.team?.shortDisplayName); const isBarca = String(e.team?.id) === "83"; const mark = isBarca ? "🔵🔴 " : ""; const line = `${rank}. ${mark}${escapeHtml(nameFa)} — <b>${escapeHtml(pts)} امتیاز</b> (${escapeHtml(gp)} بازی | تفاضل: ${escapeHtml(gd)})`; return isBarca ? `<b>${line}</b>` : line;
+      out += `\n📊 <b>آمار بازی (${escapeHtml(homeFa)} 🆚 ${escapeHtml(awayFa)}):</b>\n${lines.join("\n")}\n`;
+    }
+  }
+
+  return out.trim();
+}
+
+// --- جدول رده‌بندی لالیگا + فرم ۵ بازی اخیر بارسلونا ---
+async function buildBarcaStandingsAndForm() {
+  let out = `🏆 <b>جدول لالیگا و فرم ۵ بازی اخیر بارسلونا</b>\n\n`;
+
+  try {
+    const res = await fetchWithTimeout("https://site.api.espn.com/apis/v2/sports/soccer/esp.1/standings");
+    if (res.ok) {
+      const data = await res.json();
+      const entries = data?.children?.[0]?.standings?.entries || data?.standings?.entries || [];
+      if (entries.length) {
+        const getVal = (entry, names) => {
+          for (const n of names) {
+            const s = entry.stats?.find((x) => x.name === n);
+            if (s !== undefined) return s.displayValue ?? s.value ?? "0";
+          }
+          return "0";
+        };
+
+        const sorted = [...entries].sort((a, b) => Number(getVal(a, ["rank"])) - Number(getVal(b, ["rank"])));
+        const top = sorted.slice(0, 6);
+        const barcaEntry = sorted.find((e) => String(e.team?.id) === "83");
+        const barcaInTop = top.some((e) => String(e.team?.id) === "83");
+
+        out += `📊 <b>بالای جدول لالیگا:</b>\n`;
+        const renderRow = (e) => {
+          const rank = getVal(e, ["rank"]);
+          const pts = getVal(e, ["points"]);
+          const gp = getVal(e, ["gamesPlayed"]);
+          const gd = getVal(e, ["pointDifferential", "goalDifferential"]);
+          const nameFa = translateTeamName(e.team?.displayName || e.team?.shortDisplayName);
+          const isBarca = String(e.team?.id) === "83";
+          const mark = isBarca ? "🔵🔴 " : "";
+          const line = `${rank}. ${mark}${escapeHtml(nameFa)} — <b>${escapeHtml(pts)} امتیاز</b> (${escapeHtml(gp)} بازی | تفاضل: ${escapeHtml(gd)})`;
+          return isBarca ? `<b>${line}</b>` : line;
         };
 
         out += top.map(renderRow).join("\n");
         if (barcaEntry && !barcaInTop) {
-          out += `\n...\n${renderRow(barcaEntry)}`; } out += `\n\n`; } } } catch {}  // فرم ۵ بازی اخیر بارسلونا const { events } = await fetchEspnSchedule("83", false); const finished = events.filter((e) => e.completed).sort((a, b) => b.ts - a.ts).slice(0, 5); if (finished.length) { const badges = []; const lines = []; for (const ev of finished) { const hs = Number(ev.homeScore); const as = Number(ev.awayScore); const barcaGoals = ev.isTargetHome ? hs : as; const oppGoals = ev.isTargetHome ? as : hs; const oppName = ev.isTargetHome ? ev.away : ev.home; const icon = barcaGoals > oppGoals ? "✅" : barcaGoals < oppGoals ? "❌" : "➖"; badges.push(icon); lines.push(`${icon} بارسلونا <b>${ev.isTargetHome ? `${ev.homeScore}-${ev.awayScore}` : `${ev.awayScore}-${ev.homeScore}`}</b> ${escapeHtml(oppName)} <i>(${escapeHtml(ev.league)})</i>`); } out += `🔥 <b>فرم ۵ بازی اخیر (جدیدترین اول):</b> ${badges.join(" ")}\n`;
+          out += `\n...\n${renderRow(barcaEntry)}`;
+        }
+        out += `\n\n`;
+      }
+    }
+  } catch {}
+
+  // فرم ۵ بازی اخیر بارسلونا
+  const { events } = await fetchEspnSchedule("83", false);
+  const finished = events.filter((e) => e.completed).sort((a, b) => b.ts - a.ts).slice(0, 5);
+  if (finished.length) {
+    const badges = [];
+    const lines = [];
+    for (const ev of finished) {
+      const hs = Number(ev.homeScore);
+      const as = Number(ev.awayScore);
+      const barcaGoals = ev.isTargetHome ? hs : as;
+      const oppGoals = ev.isTargetHome ? as : hs;
+      const oppName = ev.isTargetHome ? ev.away : ev.home;
+      const icon = barcaGoals > oppGoals ? "✅" : barcaGoals < oppGoals ? "❌" : "➖";
+      badges.push(icon);
+      lines.push(`${icon} بارسلونا <b>${ev.isTargetHome ? `${ev.homeScore}-${ev.awayScore}` : `${ev.awayScore}-${ev.homeScore}`}</b> ${escapeHtml(oppName)} <i>(${escapeHtml(ev.league)})</i>`);
+    }
+    out += `🔥 <b>فرم ۵ بازی اخیر (جدیدترین اول):</b> ${badges.join(" ")}\n`;
     out += lines.join("\n");
   } else {
     out += `⚠️ اطلاعات فرم ۵ بازی اخیر در دسترس نیست.`;
@@ -539,4 +858,593 @@ body{
   background:${team.bg};display:flex;align-items:center;justify-content:center;
   padding:50px;color:#fff;overflow:hidden;position:relative;
 }
-.orb1{position:absolute;width:480px;height:48
+.orb1{position:absolute;width:480px;height:480px;border-radius:50%;background:${team.accent};opacity:0.20;filter:blur(95px);top:-90px;right:-90px}
+.orb2{position:absolute;width:440px;height:440px;border-radius:50%;background:#38bdf8;opacity:0.15;filter:blur(95px);bottom:-90px;left:-90px}
+.card{
+  position:relative;z-index:2;width:100%;height:100%;
+  background:rgba(255,255,255,0.10);backdrop-filter:blur(28px);
+  border:2px solid rgba(255,255,255,0.24);border-radius:44px;
+  padding:48px 52px;display:flex;flex-direction:column;justify-content:space-between;
+  box-shadow:0 30px 80px rgba(0,0,0,0.52);
+}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.pill{
+  background:rgba(255,255,255,0.18);border:1px solid rgba(255,255,255,0.32);
+  padding:12px 26px;border-radius:999px;font-size:24px;font-weight:900;
+}
+.league-box{text-align:left;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.league{font-size:26px;font-weight:900;color:#fff}
+.type-pill{
+  background:rgba(15,23,42,0.45);border:1px solid rgba(255,255,255,0.25);
+  padding:5px 16px;border-radius:999px;font-size:19px;font-weight:700;color:${team.accent};
+}
+.mid{text-align:center;display:flex;flex-direction:column;gap:28px;align-items:center;justify-content:center;flex:1}
+.teams{display:flex;align-items:center;justify-content:space-between;width:100%;gap:22px}
+.team-col{
+  flex:1;background:rgba(15,23,42,0.45);border:1.5px solid rgba(255,255,255,0.2);
+  padding:28px 18px;border-radius:30px;display:flex;flex-direction:column;align-items:center;gap:18px;
+}
+.logo-wrap{
+  width:140px;height:140px;border-radius:50%;
+  background:rgba(255,255,255,0.12);border:1.5px solid rgba(255,255,255,0.24);
+  display:flex;align-items:center;justify-content:center;padding:18px;
+}
+.logo-wrap img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 6px 14px rgba(0,0,0,0.4))}
+.team-name{font-size:36px;font-weight:900;line-height:1.35;text-align:center}
+.score-box{
+  display:flex;align-items:center;gap:16px;font-size:88px;font-weight:900;
+  color:${team.accent};text-shadow:0 8px 30px rgba(0,0,0,0.45);padding:0 8px;
+}
+.dash{font-size:56px;color:rgba(255,255,255,0.7)}
+.vs-box{
+  font-size:58px;font-weight:900;color:${team.accent};
+  background:rgba(255,255,255,0.12);padding:16px 30px;border-radius:24px;
+  border:1.5px solid rgba(255,255,255,0.25);
+}
+.meta{
+  background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);
+  padding:18px 34px;border-radius:22px;font-size:28px;font-weight:700;
+}
+.venue{font-size:23px;font-weight:700;color:rgba(255,255,255,0.85)}
+.footer{
+  padding-top:22px;border-top:1px solid rgba(255,255,255,0.2);
+  display:flex;justify-content:space-between;align-items:center;
+  font-size:25px;font-weight:700;color:rgba(255,255,255,0.88);
+}
+</style>
+</head>
+<body>
+  <div class="orb1"></div><div class="orb2"></div>
+  <div class="card">
+    <div class="top">
+      <div class="pill">${escapeHtml(topTitle)}</div>
+      <div class="league-box">
+        <div class="league">${escapeHtml(payload.league || "فوتبال")}</div>
+        ${typeBadge}
+      </div>
+    </div>
+    <div class="mid">
+      <div class="teams">
+        <div class="team-col">
+          ${renderLogo(payload.homeLogo)}
+          <div class="team-name">${escapeHtml(payload.home)}</div>
+        </div>
+        ${centerBlock}
+        <div class="team-col">
+          ${renderLogo(payload.awayLogo)}
+          <div class="team-name">${escapeHtml(payload.away)}</div>
+        </div>
+      </div>
+      <div class="meta">${escapeHtml(payload.meta || "")}</div>
+      ${venueLine}
+    </div>
+    <div class="footer">
+      <span>${team.emoji} ${escapeHtml(team.nameFa)}</span>
+      <span dir="ltr">${escapeHtml(team.badge)}</span>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+async function buildSignedPosterUrl(env, cfg, baseUrl, payload) {
+  const exp = Date.now() + 5 * 60 * 1000;
+  if (env.BOT_KV) {
+    const pid = crypto.randomUUID().replace(/-/g, "").slice(0, 14);
+    await env.BOT_KV.put(`poster:${pid}`, JSON.stringify(payload), { expirationTtl: 600 });
+    const sig = await signPayload(cfg.WEBHOOK_SECRET, pid, exp);
+    return `${baseUrl}?poster=1&pid=${pid}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
+  }
+  const d = utf8ToBase64Url(JSON.stringify(payload));
+  const sig = await signPayload(cfg.WEBHOOK_SECRET, d, exp);
+  return `${baseUrl}?poster=1&d=${d}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
+}
+
+async function sendPosterPhoto(cfg, chatId, posterUrl, caption) {
+  const renderers = [
+    `https://image.thum.io/get/width/1080/crop/1080/wait/3/noanimate/${posterUrl}`,
+    `https://image.thum.io/get/width/1080/crop/1080/noanimate/${posterUrl}`,
+    `https://s0.wp.com/mshots/v1/${encodeURIComponent(posterUrl)}?w=1080&h=1080`,
+  ];
+  for (const shotUrl of renderers) {
+    try {
+      const imgRes = await fetchWithTimeout(shotUrl, 14000, "image/*,*/*;q=0.8");
+      const ct = imgRes.headers.get("content-type") || "";
+      if (imgRes.ok && ct.startsWith("image/")) {
+        const ab = await imgRes.arrayBuffer();
+        if (ab.byteLength > 8000) {
+          const form = new FormData();
+          form.append("chat_id", String(chatId));
+          if (caption) form.append("caption", caption.slice(0, 1020));
+          form.append("photo", new Blob([ab], { type: ct }), "match-poster.png");
+          const res = await fetch(`${cfg.TELEGRAM_API}/sendPhoto`, { method: "POST", body: form });
+          const data = await res.json();
+          if (data.ok) return true;
+        }
+      }
+    } catch {}
+  }
+  return false;
+}
+
+async function getReminderEnabled(env) {
+  if (!env.BOT_KV) return true;
+  const v = await env.BOT_KV.get("reminder_enabled");
+  return v !== "0";
+}
+
+async function buildPanel(env) {
+  const rem = await getReminderEnabled(env);
+  return {
+    text: "⚽ <b>پنل حرفه‌ای بارسلونا و پرسپولیس</b>\n\nیکی از گزینه‌های زیر رو انتخاب کن یا برای ساخت پوستر دستی، نتیجه رو بفرست:",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "🔵🔴 بازی بعدی بارسلونا", callback_data: "ev:barca:next" },
+          { text: "🔴⚪ بازی بعدی پرسپولیس", callback_data: "ev:persepolis:next" },
+        ],
+        [
+          { text: "📊 آخرین بازی بارسلونا", callback_data: "ev:barca:last" },
+          { text: "📊 آخرین بازی پرسپولیس", callback_data: "ev:persepolis:last" },
+        ],
+        [
+          { text: "🏆 جدول لالیگا و فرم بارسا", callback_data: "st:barca" },
+        ],
+        [
+          { text: "🖼️ راهنمای پوستر دستی", callback_data: "help:poster" },
+          { text: rem ? "🔔 یادآور هوشمند: روشن ✅" : "🔕 یادآور هوشمند: خاموش", callback_data: "toggle:rem" },
+        ],
+      ],
+    },
+  };
+}
+
+function buildPayloadFromEvent(teamKey, type, ev, dt) {
+  const isResult = (type === "last" || ev.completed || ev.status?.isLive) && ev.homeScore !== null && ev.awayScore !== null;
+  let statusBadge = "";
+  if (ev.status?.isDelayed) statusBadge = ev.status.labelFa;
+  else if (ev.status?.isLive) statusBadge = ev.status.labelFa;
+  else if (ev.status?.code === "FINAL_PEN") statusBadge = "نتیجه نهایی • ضربات پنالتی";
+  else if (ev.status?.code === "FINAL_AET") statusBadge = "نتیجه نهایی • وقت اضافه";
+
+  return {
+    teamKey,
+    mode: isResult ? "result" : "matchday",
+    home: ev.home,
+    away: ev.away,
+    homeLogo: ev.homeLogo || "",
+    awayLogo: ev.awayLogo || "",
+    homeScore: ev.homeScore ?? "",
+    awayScore: ev.awayScore ?? "",
+    league: ev.league,
+    matchTypeShort: ev.matchTypeShort || "بازی رسمی",
+    venue: ev.venue || "",
+    statusBadge,
+    meta: isResult
+      ? `📅 ${dt.dateFa}`
+      : `📅 ${dt.dateFa} | ⏰ ساعت ${dt.timeFa} به وقت ایران`,
+  };
+}
+
+async function sendMatchCard(env, cfg, chatId, teamKey, type) {
+  const team = TEAMS[teamKey];
+  const { event: ev, err } = await fetchTeamEvent(teamKey, type);
+  if (!ev) {
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `⚠️ الان اطلاعات بازی ${type === "next" ? "بعدی" : "قبلی"} ${team.nameFa} پیدا نشد.\n🔎 جزئیات: <code>${escapeHtml(err || "نامشخص")}</code>\n\nمی‌تونی دستی این‌طوری بفرستی تا پوسترش ساخته بشه:\n<code>بارسلونا 3 - 1 رئال مادرید | لالیگا</code>`,
+      parse_mode: "HTML",
+    });
+    return;
+  }
+
+  const dt = formatIranDateFromIso(ev.isoDate);
+  const payload = buildPayloadFromEvent(teamKey, type, ev, dt);
+
+  if (env.BOT_KV) {
+    await env.BOT_KV.put(`last_payload:${teamKey}:${type}`, JSON.stringify(payload), { expirationTtl: 7200 });
+  }
+
+  const isResult = payload.mode === "result";
+  const hostTag = ev.isTargetHome ? "🏠 بازی خانگی" : "✈️ بازی خارج از خانه";
+  const countdown = !isResult && !ev.status?.isLive && !ev.status?.isDelayed ? formatCountdownFa(dt.ts) : "";
+  const penLine =
+    ev.homePen != null && ev.awayPen != null ? `\n🎯 ضربات پنالتی: <b>${ev.homePen} - ${ev.awayPen}</b>` : "";
+
+  let text = isResult
+    ? `${team.emoji} <b>${ev.status?.isLive ? "نتیجه زنده" : "نتیجه آخرین بازی"} ${team.nameFa}</b>\n\n`
+    : `${team.emoji} <b>بازی بعدی ${team.nameFa}</b>\n\n`;
+
+  text += `🏆 ${escapeHtml(ev.league)} | ${ev.matchTypeFa}\n`;
+  text += `📌 وضعیت: <b>${ev.status?.labelFa || "برنامه‌ریزی‌شده"}</b>\n`;
+  text += isResult
+    ? `⚽ <b>${escapeHtml(ev.home)}  ${escapeHtml(ev.homeScore)} - ${escapeHtml(ev.awayScore)}  ${escapeHtml(ev.away)}</b>${penLine}\n`
+    : `⚽ <b>${escapeHtml(ev.home)} 🆚 ${escapeHtml(ev.away)}</b>\n`;
+
+  text += `📍 ${hostTag}${ev.venue ? ` — 🏟️ ${escapeHtml(ev.venue)}` : ""}\n`;
+  text += `📅 ${dt.dateFa}\n`;
+  if (!isResult) text += `⏰ ساعت ${dt.timeFa} به وقت ایران\n`;
+  if (countdown) text += `${countdown}\n`;
+
+  const keyboard = [[{ text: "🖼️ ساخت پوستر شیشه‌ای با لوگو", callback_data: `p:${teamKey}:${type}` }]];
+  if (ev.source === "espn" && ev.idEvent) {
+    const slugSafe = (ev.leagueSlug || "all").slice(0, 18);
+    keyboard.push([
+      { text: "📋 ترکیب اصلی", callback_data: `lu:${ev.idEvent}:${slugSafe}` },
+      { text: "⚡ نتیجه زنده و آمار", callback_data: `lv:${ev.idEvent}:${slugSafe}` },
+    ]);
+  }
+
+  await tg(cfg, "sendMessage", {
+    chat_id: chatId,
+    text: text.trim(),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  });
+}
+
+// --- یادآور هوشمند ۳ مرحله‌ای + ترکیب خودکار + هشدار تأخیر + نتیجه فوری پایان بازی ---
+async function checkMatchReminders(env) {
+  if (!env.BOT_KV) return;
+  if (!(await getReminderEnabled(env))) return;
+  const cfg = getConfig(env);
+  const nowInfo = getTehranNowInfo();
+
+  for (const teamKey of ["barca", "persepolis"]) {
+    const team = TEAMS[teamKey];
+
+    // ۱) بررسی بازی بعدی (صبح روز بازی، تأخیر/لغو، ۱ ساعت قبل، ترکیب خودکار)
+    const { event: nextEv } = await fetchTeamEvent(teamKey, "next");
+    if (nextEv?.idEvent) {
+      const dt = formatIranDateFromIso(nextEv.isoDate);
+      const diffMin = dt.ts ? (dt.ts - nowInfo.ts) / 60000 : -999;
+
+      // هشدار تأخیر یا لغو بازی
+      if (nextEv.status?.isDelayed) {
+        const delayKey = `rem_delay:${nextEv.idEvent}:${nextEv.status.code}`;
+        if (!(await env.BOT_KV.get(delayKey))) {
+          await tg(cfg, "sendMessage", {
+            chat_id: cfg.ADMIN_ID,
+            text: `⚠️ <b>هشدار وضعیت بازی ${team.nameFa}!</b> ${team.emoji}\n\n⚽ ${escapeHtml(nextEv.home)} 🆚 ${escapeHtml(nextEv.away)}\n🏆 ${escapeHtml(nextEv.league)}\n📌 وضعیت جدید: <b>${nextEv.status.labelFa}</b>`,
+            parse_mode: "HTML",
+          });
+          await env.BOT_KV.put(delayKey, "1", { expirationTtl: 86400 * 3 });
+        }
+      }
+
+      // مرحله ۱: یادآور صبح روز بازی (ساعت ۷ تا ۱۲ به وقت ایران)
+      if (
+        !nextEv.status?.isDelayed &&
+        dt.tehranDay &&
+        dt.tehranDay === nowInfo.tehranDay &&
+        nowInfo.tehranHour >= 7 &&
+        nowInfo.tehranHour <= 12 &&
+        diffMin > 90
+      ) {
+        const mornKey = `rem_morn:${nextEv.idEvent}`;
+        if (!(await env.BOT_KV.get(mornKey))) {
+          await tg(cfg, "sendMessage", {
+            chat_id: cfg.ADMIN_ID,
+            text: `☀️ <b>امروز روز بازی ${team.nameFa} است!</b> ${team.emoji}\n\n🏆 ${escapeHtml(nextEv.league)} | ${nextEv.matchTypeFa}\n⚽ <b>${escapeHtml(nextEv.home)} 🆚 ${escapeHtml(nextEv.away)}</b>\n⏰ ساعت ${dt.timeFa} به وقت ایران${nextEv.venue ? `\n🏟️ ${escapeHtml(nextEv.venue)}` : ""}`,
+            parse_mode: "HTML",
+          });
+          await env.BOT_KV.put(mornKey, "1", { expirationTtl: 86400 * 2 });
+        }
+      }
+
+      // مرحله ۲: یادآور ۱ ساعت قبل از بازی
+      if (!nextEv.status?.isDelayed && diffMin > 0 && diffMin <= 70) {
+        const remKey = `rem_1h:${nextEv.idEvent}`;
+        if (!(await env.BOT_KV.get(remKey))) {
+          await tg(cfg, "sendMessage", {
+            chat_id: cfg.ADMIN_ID,
+            text: `🔔 <b>یادآور شروع بازی ${team.nameFa}!</b> ${team.emoji}\n\n⚽ <b>${escapeHtml(nextEv.home)} 🆚 ${escapeHtml(nextEv.away)}</b>\n🏆 ${escapeHtml(nextEv.league)} (${nextEv.matchTypeShort})\n⏰ ساعت ${dt.timeFa} به وقت ایران (حدود ${Math.round(diffMin)} دقیقه دیگه!)`,
+            parse_mode: "HTML",
+          });
+          await env.BOT_KV.put(remKey, "1", { expirationTtl: 86400 * 3 });
+        }
+      }
+
+      // ارسال خودکار ترکیب اصلی به محض آماده شدن (۶۵ دقیقه قبل تا ۱۰ دقیقه بعد از شروع)
+      if (nextEv.source === "espn" && !nextEv.status?.isDelayed && diffMin <= 65 && diffMin >= -15) {
+        const luKey = `rem_lu:${nextEv.idEvent}`;
+        if (!(await env.BOT_KV.get(luKey))) {
+          const summary = await fetchEspnSummary(nextEv.idEvent, nextEv.leagueSlug);
+          const luMsg = formatLineupMessage(summary, `${nextEv.home} 🆚 ${nextEv.away}`);
+          if (luMsg) {
+            await tg(cfg, "sendMessage", {
+              chat_id: cfg.ADMIN_ID,
+              text: `🚨 <b>ترکیب رسمی بازی ${team.nameFa} اعلام شد!</b> ${team.emoji}\n\n${luMsg}`,
+              parse_mode: "HTML",
+            });
+            await env.BOT_KV.put(luKey, "1", { expirationTtl: 86400 * 3 });
+          }
+        }
+      }
+    }
+
+    // مرحله ۳: ارسال خودکار نتیجه نهایی + دکمه ساخت فوری پوستر (تا ۶ ساعت بعد از بازی)
+    const { event: lastEv } = await fetchTeamEvent(teamKey, "last");
+    if (lastEv?.idEvent && lastEv.completed && lastEv.ts > 0) {
+      const hoursSinceStart = (nowInfo.ts - lastEv.ts) / 3600000;
+      if (hoursSinceStart >= 1.5 && hoursSinceStart <= 7) {
+        const ftKey = `rem_ft:${lastEv.idEvent}`;
+        if (!(await env.BOT_KV.get(ftKey))) {
+          const dt = formatIranDateFromIso(lastEv.isoDate);
+          const payload = buildPayloadFromEvent(teamKey, "last", lastEv, dt);
+          await env.BOT_KV.put(`last_payload:${teamKey}:last`, JSON.stringify(payload), { expirationTtl: 7200 });
+
+          let msgText = `🏁 <b>سوت پایان بازی ${team.nameFa}!</b> ${team.emoji}\n\n🏆 ${escapeHtml(lastEv.league)} | ${lastEv.matchTypeFa}\n⚽ <b>${escapeHtml(lastEv.home)}  ${escapeHtml(lastEv.homeScore)} - ${escapeHtml(lastEv.awayScore)}  ${escapeHtml(lastEv.away)}</b>\n📌 ${lastEv.status?.labelFa || "پایان بازی"}`;
+
+          if (lastEv.source === "espn") {
+            const summary = await fetchEspnSummary(lastEv.idEvent, lastEv.leagueSlug);
+            const liveTxt = formatLiveAndStatsMessage(summary);
+            if (liveTxt) msgText = `🏁 <b>سوت پایان بازی ${team.nameFa}!</b> ${team.emoji}\n\n${liveTxt}`;
+          }
+
+          await tg(cfg, "sendMessage", {
+            chat_id: cfg.ADMIN_ID,
+            text: msgText,
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [[{ text: "🖼️ ساخت فوری پوستر نتیجه", callback_data: `p:${teamKey}:last` }]],
+            },
+          });
+          await env.BOT_KV.put(ftKey, "1", { expirationTtl: 86400 * 5 });
+        }
+      }
+    }
+  }
+}
+
+async function handleUpdate(env, update, baseUrl) {
+  const cfg = getConfig(env);
+
+  if (update.callback_query) {
+    const cb = update.callback_query;
+    if (String(cb.from.id) !== cfg.ADMIN_ID) return;
+    const chatId = cb.message.chat.id;
+    const messageId = cb.message.message_id;
+    const data = cb.data || "";
+
+    if (data === "toggle:rem") {
+      const cur = await getReminderEnabled(env);
+      if (env.BOT_KV) await env.BOT_KV.put("reminder_enabled", cur ? "0" : "1");
+      const panel = await buildPanel(env);
+      await tg(cfg, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: panel.text,
+        parse_mode: "HTML",
+        reply_markup: panel.reply_markup,
+      });
+      await tg(cfg, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: cur ? "🔕 یادآور هوشمند خاموش شد" : "🔔 یادآور هوشمند روشن شد",
+      });
+      return;
+    }
+
+    if (data === "help:poster") {
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text: "🖼️ <b>ساخت پوستر دستی (برای هر بازی دلخواه):</b>\n\nفقط کافیه یکی از این دو فرمت رو بفرستی:\n\n1️⃣ <b>پوستر نتیجه:</b>\n<code>بارسلونا 3 - 1 رئال مادرید | لالیگا</code>\n<code>پرسپولیس 2 - 0 استقلال | لیگ برتر</code>\n\n2️⃣ <b>پوستر روز بازی:</b>\n<code>بارسلونا vs بایرن مونیخ | لیگ قهرمانان | امشب ۲۲:۳۰</code>",
+        parse_mode: "HTML",
+      });
+      return;
+    }
+
+    if (data === "st:barca") {
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🏆 در حال دریافت جدول و فرم..." });
+      const txt = await buildBarcaStandingsAndForm();
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: txt, parse_mode: "HTML" });
+      return;
+    }
+
+    if (data.startsWith("ev:")) {
+      const [, teamKey, type] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⏳ در حال دریافت اطلاعات..." });
+      await sendMatchCard(env, cfg, chatId, teamKey, type);
+      return;
+    }
+
+    if (data.startsWith("lu:")) {
+      const [, eventId, leagueSlug] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "📋 در حال بررسی ترکیب رسمی..." });
+      const summary = await fetchEspnSummary(eventId, leagueSlug || "all");
+      const msgText = formatLineupMessage(summary);
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text:
+          msgText ||
+          "⏳ ترکیب رسمی این بازی هنوز منتشر نشده!\nمعمولاً ۴۵ تا ۶۰ دقیقه قبل از شروع مسابقه اعلام میشه و اگر یادآور روشن باشه، ربات خودش برات می‌فرسته.",
+        parse_mode: "HTML",
+      });
+      return;
+    }
+
+    if (data.startsWith("lv:")) {
+      const [, eventId, leagueSlug] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⚡ در حال دریافت آمار بازی..." });
+      const summary = await fetchEspnSummary(eventId, leagueSlug || "all");
+      const msgText = formatLiveAndStatsMessage(summary);
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text: msgText || "⏳ هنوز آمار یا نتیجه زنده‌ای برای این بازی ثبت نشده.",
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "🔄 بروزرسانی لحظه‌ای آمار", callback_data: `lv:${eventId}:${leagueSlug || "all"}` }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("p:")) {
+      const [, teamKey, type] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🖼️ در حال ساخت پوستر شیشه‌ای..." });
+      let payload = null;
+      if (env.BOT_KV) {
+        const raw = await env.BOT_KV.get(`last_payload:${teamKey}:${type}`);
+        if (raw) payload = JSON.parse(raw);
+      }
+      if (!payload) {
+        const { event: ev } = await fetchTeamEvent(teamKey, type);
+        if (ev) {
+          payload = buildPayloadFromEvent(teamKey, type, ev, formatIranDateFromIso(ev.isoDate));
+        }
+      }
+      if (!payload) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ اطلاعات این بازی پیدا نشد، دوباره دکمه بازی رو بزن." });
+        return;
+      }
+      const posterUrl = await buildSignedPosterUrl(env, cfg, baseUrl, payload);
+      const ok = await sendPosterPhoto(cfg, chatId, posterUrl, `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`);
+      if (!ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغه، چند ثانیه دیگه دوباره بزن." });
+      return;
+    }
+    return;
+  }
+
+  const msg = update.message;
+  if (!msg || String(msg.from?.id || "") !== cfg.ADMIN_ID) return;
+  const chatId = msg.chat.id;
+  const text = (msg.text || "").trim();
+
+  if (text === "/start" || text === "/panel") {
+    const panel = await buildPanel(env);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
+    return;
+  }
+
+  const teamKey = /پرسپولیس|persepolis/i.test(text) ? "persepolis" : "barca";
+  const parts = text.split("|").map((s) => s.trim());
+  const scoreMatch = parts[0].match(/^(.+?)\s+(\d+)\s*[-–]\s*(\d+)\s+(.+)$/);
+  const vsMatch = parts[0].match(/^(.+?)\s+(?:vs|VS|🆚)\s+(.+)$/);
+
+  if (scoreMatch || vsMatch) {
+    const homeName = (scoreMatch ? scoreMatch[1] : vsMatch[1]).trim();
+    const awayName = (scoreMatch ? scoreMatch[4] : vsMatch[2]).trim();
+    const lg = translateLeagueAndType(parts[1] || (scoreMatch ? "نتیجه نهایی" : "روز بازی"));
+
+    const detectLogo = (nm) => {
+      if (/بارسلونا|بارسا|barca|barcelona/i.test(nm)) return TEAMS.barca.logo;
+      if (/پرسپولیس|persepolis/i.test(nm)) return TEAMS.persepolis.logo;
+      return "";
+    };
+
+    const payload = scoreMatch
+      ? {
+          teamKey,
+          mode: "result",
+          home: homeName,
+          away: awayName,
+          homeLogo: detectLogo(homeName),
+          awayLogo: detectLogo(awayName),
+          homeScore: scoreMatch[2].trim(),
+          awayScore: scoreMatch[3].trim(),
+          league: lg.leagueFa,
+          matchTypeShort: lg.matchTypeShort,
+          venue: "",
+          statusBadge: "",
+          meta: parts[2] || "⚽ پایان مسابقه",
+        }
+      : {
+          teamKey,
+          mode: "matchday",
+          home: homeName,
+          away: awayName,
+          homeLogo: detectLogo(homeName),
+          awayLogo: detectLogo(awayName),
+          league: lg.leagueFa,
+          matchTypeShort: lg.matchTypeShort,
+          venue: "",
+          statusBadge: "",
+          meta: parts[2] || "🔥 آماده مسابقه!",
+        };
+
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: "🖼️ در حال ساخت پوستر شیشه‌ای..." });
+    const posterUrl = await buildSignedPosterUrl(env, cfg, baseUrl, payload);
+    const ok = await sendPosterPhoto(cfg, chatId, posterUrl, `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`);
+    if (!ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغه، دوباره امتحان کن." });
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const cfg = getConfig(env);
+
+    if (request.method === "GET") {
+      if (url.searchParams.get("poster") === "1") {
+        const pid = url.searchParams.get("pid") || "";
+        const d = url.searchParams.get("d") || "";
+        const tokenData = pid || d;
+        const exp = Number(url.searchParams.get("exp") || "0");
+        const sig = url.searchParams.get("sig") || "";
+        if (!tokenData || !cfg.WEBHOOK_SECRET || !exp || Date.now() > exp) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        const expected = await signPayload(cfg.WEBHOOK_SECRET, tokenData, exp);
+        if (!timingSafeEqual(sig, expected)) return new Response("Forbidden", { status: 403 });
+        try {
+          let payload = null;
+          if (pid && env.BOT_KV) {
+            const raw = await env.BOT_KV.get(`poster:${pid}`);
+            if (raw) payload = JSON.parse(raw);
+          } else if (d) {
+            payload = JSON.parse(base64UrlToUtf8(d));
+          }
+          if (!payload) return new Response("Expired", { status: 404 });
+          return new Response(renderFootballPosterHtml(payload), {
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          });
+        } catch {
+          return new Response("Bad Request", { status: 400 });
+        }
+      }
+      return new Response("OK");
+    }
+
+    if (request.method === "POST") {
+      const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
+      if (!cfg.WEBHOOK_SECRET || !timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {
+        return new Response("Unauthorized", { status: 403 });
+      }
+      let update;
+      try {
+        update = await request.json();
+      } catch {
+        return new Response("Bad Request", { status: 400 });
+      }
+      ctx.waitUntil(handleUpdate(env, update, `${url.origin}${url.pathname}`).catch((e) => console.error(e)));
+      return new Response("OK");
+    }
+
+    return new Response("OK");
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(checkMatchReminders(env));
+  },
+};
