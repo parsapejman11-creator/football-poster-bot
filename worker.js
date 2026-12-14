@@ -14,7 +14,7 @@ const TEAMS = {
     key: "persepolis",
     nameFa: "پرسپولیس",
     espnId: null,
-    tsdbId: "137480",
+    tsdbId: "139013",
     emoji: "🔴⚪",
     bg: "linear-gradient(135deg, #2b060a 0%, #991b1b 52%, #111827 100%)",
     accent: "#f87171",
@@ -107,7 +107,7 @@ function formatIranDateFromIso(isoStr) {
   return { dateFa, timeFa, ts: d.getTime() };
 }
 
-async function fetchWithTimeout(url, ms = 7000) {
+async function fetchWithTimeout(url, ms = 8000, accept = "application/json") {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
@@ -115,7 +115,7 @@ async function fetchWithTimeout(url, ms = 7000) {
       signal: ctrl.signal,
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        Accept: "application/json",
+        Accept: accept,
       },
     });
   } finally {
@@ -125,60 +125,83 @@ async function fetchWithTimeout(url, ms = 7000) {
 
 // --- دریافت اطلاعات از ESPN (مخصوص بارسلونا) ---
 async function fetchFromEspn(espnTeamId, type = "next") {
-  try {
-    const res = await fetchWithTimeout(
-      `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule`
-    );
-    if (!res.ok) return { event: null, err: `ESPN HTTP ${res.status}` };
-    const data = await res.json();
-    const events = Array.isArray(data?.events) ? data.events : [];
-    if (events.length === 0) return { event: null, err: "ESPN events خالی است" };
+  const urls =
+    type === "next"
+      ? [
+          `https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule?fixture=true`,
+          `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule?fixture=true`,
+        ]
+      : [
+          `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule`,
+          `https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${espnTeamId}/schedule`,
+        ];
 
-    const now = Date.now();
-    const parsed = events
-      .map((ev) => {
-        const comp = ev.competitions?.[0];
-        if (!comp) return null;
-        const homeObj = comp.competitors?.find((c) => c.homeAway === "home");
-        const awayObj = comp.competitors?.find((c) => c.homeAway === "away");
-        if (!homeObj || !awayObj) return null;
+  let lastErr = "ESPN پاسخ نداد";
 
-        const getScore = (c) => {
-          if (typeof c.score === "object" && c.score !== null) {
-            return c.score.displayValue ?? c.score.value ?? null;
-          }
-          return c.score ?? null;
-        };
+  for (const url of urls) {
+    try {
+      const res = await fetchWithTimeout(url);
+      if (!res.ok) {
+        lastErr = `ESPN HTTP ${res.status}`;
+        continue;
+      }
+      const data = await res.json();
+      const events = Array.isArray(data?.events) ? data.events : [];
+      if (events.length === 0) {
+        lastErr = "ESPN events خالی است";
+        continue;
+      }
 
-        const ts = new Date(ev.date).getTime();
-        const completed = Boolean(comp.status?.type?.completed || ev.status?.type?.completed);
+      const now = Date.now();
+      const parsed = events
+        .map((ev) => {
+          const comp = ev.competitions?.[0];
+          if (!comp) return null;
+          const homeObj = comp.competitors?.find((c) => c.homeAway === "home");
+          const awayObj = comp.competitors?.find((c) => c.homeAway === "away");
+          if (!homeObj || !awayObj) return null;
 
-        return {
-          idEvent: String(ev.id || ""),
-          isoDate: ev.date,
-          ts: isNaN(ts) ? 0 : ts,
-          completed,
-          home: homeObj.team?.displayName || homeObj.team?.name || "Home",
-          away: awayObj.team?.displayName || awayObj.team?.name || "Away",
-          homeScore: getScore(homeObj),
-          awayScore: getScore(awayObj),
-          league: comp.league?.name || ev.season?.displayName || "فوتبال",
-        };
-      })
-      .filter(Boolean);
+          const getScore = (c) => {
+            if (typeof c.score === "object" && c.score !== null) {
+              return c.score.displayValue ?? c.score.value ?? null;
+            }
+            return c.score ?? null;
+          };
 
-    if (type === "next") {
-      const upcoming = parsed
-        .filter((e) => !e.completed && (e.ts === 0 || e.ts > now - 3 * 3600 * 1000))
-        .sort((a, b) => a.ts - b.ts);
-      return { event: upcoming[0] || null, err: upcoming.length ? null : "بازی آینده‌ای ثبت نشده" };
-    } else {
-      const finished = parsed.filter((e) => e.completed).sort((a, b) => b.ts - a.ts);
-      return { event: finished[0] || null, err: finished.length ? null : "بازی انجام‌شده‌ای ثبت نشده" };
+          const ts = new Date(ev.date).getTime();
+          const completed = Boolean(comp.status?.type?.completed || ev.status?.type?.completed);
+
+          return {
+            idEvent: String(ev.id || ""),
+            isoDate: ev.date,
+            ts: isNaN(ts) ? 0 : ts,
+            completed,
+            home: homeObj.team?.displayName || homeObj.team?.name || "Home",
+            away: awayObj.team?.displayName || awayObj.team?.name || "Away",
+            homeScore: getScore(homeObj),
+            awayScore: getScore(awayObj),
+            league: ev.league?.name || comp.league?.name || ev.season?.displayName || "فوتبال",
+          };
+        })
+        .filter(Boolean);
+
+      if (type === "next") {
+        const upcoming = parsed
+          .filter((e) => !e.completed && (e.ts === 0 || e.ts > now - 3 * 3600 * 1000))
+          .sort((a, b) => a.ts - b.ts);
+        if (upcoming.length > 0) return { event: upcoming[0], err: null };
+        lastErr = "بازی آینده‌ای در ESPN ثبت نشده";
+      } else {
+        const finished = parsed.filter((e) => e.completed).sort((a, b) => b.ts - a.ts);
+        if (finished.length > 0) return { event: finished[0], err: null };
+        lastErr = "بازی انجام‌شده‌ای در ESPN ثبت نشده";
+      }
+    } catch (e) {
+      lastErr = `ESPN: ${e.message}`;
     }
-  } catch (e) {
-    return { event: null, err: `ESPN: ${e.message}` };
   }
+
+  return { event: null, err: lastErr };
 }
 
 // --- دریافت اطلاعات از TheSportsDB ---
@@ -186,7 +209,7 @@ async function fetchFromTsdb(tsdbId, type = "next") {
   const endpoint = type === "next" ? "eventsnext.php" : "eventslast.php";
   try {
     const res = await fetchWithTimeout(
-      `https://www.thesportsdb.com/api/v1/json/3/${endpoint}?id=${tsdbId}`
+      `https://www.thesportsdb.com/api/v1/json/123/${endpoint}?id=${tsdbId}`
     );
     if (!res.ok) return { event: null, err: `TSDB HTTP ${res.status}` };
     const data = await res.json();
@@ -194,24 +217,34 @@ async function fetchFromTsdb(tsdbId, type = "next") {
     if (!Array.isArray(list) || list.length === 0) {
       return { event: null, err: `TSDB ${type} خالی است` };
     }
-    const ev = list[0];
-    const cleanTime = (ev.strTime || "00:00:00").slice(0, 8);
-    const isoDate = `${ev.dateEvent}T${cleanTime}Z`;
-    const ts = new Date(isoDate).getTime();
-    return {
-      event: {
-        idEvent: String(ev.idEvent || ""),
-        isoDate,
-        ts: isNaN(ts) ? 0 : ts,
-        completed: type === "last" && ev.intHomeScore !== null && ev.intAwayScore !== null,
-        home: ev.strHomeTeam || "تیم اول",
-        away: ev.strAwayTeam || "تیم دوم",
-        homeScore: ev.intHomeScore,
-        awayScore: ev.intAwayScore,
-        league: ev.strLeague || "مسابقات",
-      },
-      err: null,
-    };
+
+    const parsed = list
+      .map((ev) => {
+        const cleanTime = (ev.strTime || "00:00:00").slice(0, 8);
+        const rawTs = (ev.strTimestamp || "").trim();
+        const isoDate = rawTs
+          ? /([zZ]|[+-]\d{2}:?\d{2})$/.test(rawTs)
+            ? rawTs
+            : `${rawTs}Z`
+          : ev.dateEvent
+          ? `${ev.dateEvent}T${cleanTime}Z`
+          : "";
+        const ts = new Date(isoDate).getTime();
+        return {
+          idEvent: String(ev.idEvent || ""),
+          isoDate,
+          ts: isNaN(ts) ? 0 : ts,
+          completed: type === "last" && ev.intHomeScore !== null && ev.intAwayScore !== null,
+          home: ev.strHomeTeam || "تیم اول",
+          away: ev.strAwayTeam || "تیم دوم",
+          homeScore: ev.intHomeScore,
+          awayScore: ev.intAwayScore,
+          league: ev.strLeague || "مسابقات",
+        };
+      })
+      .sort((a, b) => (type === "next" ? a.ts - b.ts : b.ts - a.ts));
+
+    return { event: parsed[0] || null, err: null };
   } catch (e) {
     return { event: null, err: `TSDB: ${e.message}` };
   }
@@ -325,7 +358,7 @@ async function sendPosterPhoto(cfg, chatId, posterUrl, caption) {
   ];
   for (const shotUrl of renderers) {
     try {
-      const imgRes = await fetchWithTimeout(shotUrl, 12000);
+      const imgRes = await fetchWithTimeout(shotUrl, 12000, "image/*,*/*;q=0.8");
       const ct = imgRes.headers.get("content-type") || "";
       if (imgRes.ok && ct.startsWith("image/")) {
         const ab = await imgRes.arrayBuffer();
