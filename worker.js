@@ -1,5 +1,5 @@
 // ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای (بارسلونا و پرسپولیس)
-// مجهز به سپر امنیتی فرسایشی (رمز ۱۸۵۷، IP تلگرام، بن ۷ روزه/دائمی در BOT_KV، تله تأخیر) + امضای نامرئی روی عکس‌ها
+// بدون رمز سخت‌کدشده — متصل به سکرت‌های ADMIN_PIN و POSTER_SECRET در کلودفلر
 
 const TEAMS = {
   barca: {
@@ -177,7 +177,7 @@ function normalizeDigits(str) {
 }
 
 function getAdminPin(env) {
-  return normalizeDigits(env.ADMIN_PIN || "1857").trim();
+  return normalizeDigits(env.ADMIN_PIN || "").trim();
 }
 
 function translateTeamName(name) {
@@ -343,7 +343,7 @@ function sanitizeUserInput(str, maxLen = 220) {
 function computeInvisibleImageWatermark(seedStr) {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
-  const s = `PARSA_FOOTBALL_BOT_OWNERSHIP_1857:${seedStr}`;
+  const s = `PARSA_FOOTBALL_BOT_OWNERSHIP_SIG:${seedStr}`;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     h1 ^= c;
@@ -356,14 +356,12 @@ function computeInvisibleImageWatermark(seedStr) {
   const code = `${hex1}-${hex2}`;
   const bits = h1.toString(2).padStart(32, "0") + h2.toString(2).padStart(32, "0");
 
-  // ماتریس میکروپیکسلی ۶۴ بیتی با شفافیت نامرئی (0.018) در گوشه پایین کارت
   let dots = "";
   for (let i = 0; i < 64; i++) {
     const on = bits[i] === "1";
     dots += `<span style="width:4px;height:4px;border-radius:1px;background:${on ? "rgba(255,255,255,0.022)" : "rgba(0,0,0,0.014)"}"></span>`;
   }
 
-  // رمزنگاری کد امضا به کاراکترهای نامرئی یونیکد در فوتر
   const zwc = bits
     .slice(0, 24)
     .split("")
@@ -374,10 +372,15 @@ function computeInvisibleImageWatermark(seedStr) {
 }
 
 function getConfig(env) {
+  const whSecret = String(env.WEBHOOK_SECRET || "").trim();
+  const rawPosterSecret = String(env.POSTER_SECRET || "").trim();
   return {
     BOT_TOKEN: env.BOT_TOKEN || "",
     ADMIN_ID: String(env.ADMIN_ID || "").trim(),
-    WEBHOOK_SECRET: String(env.WEBHOOK_SECRET || "").trim(),
+    WEBHOOK_SECRET: whSecret,
+    POSTER_SECRET: rawPosterSecret || whSecret,
+    HAS_DEDICATED_POSTER_SECRET: Boolean(rawPosterSecret),
+    HAS_ADMIN_PIN: Boolean(getAdminPin(env)),
     GEMINI_API_KEY: String(env.GEMINI_API_KEY || "").trim(),
     TELEGRAM_API: `https://api.telegram.org/bot${env.BOT_TOKEN}`,
   };
@@ -397,7 +400,7 @@ function formatTehranClockNow() {
 }
 
 // ============================================================
-// سپر امنیت ۲۶ لایه (فیلتر IP تلگرام، رمز ۱۸۵۷، بن ۷ روزه/دائمی، تله تأخیر)
+// سپر امنیت فرسایشی (فیلتر IP تلگرام، ADMIN_PIN، POSTER_SECRET، بن ۷ روزه/دائمی)
 // ============================================================
 function ipv4ToUint32(ip) {
   const parts = String(ip || "").trim().split(".");
@@ -443,7 +446,7 @@ async function isPanicMode(env) {
 }
 
 async function isProtectContentEnabled(env) {
-  if (!env.BOT_KV) return true; // به‌صورت پیش‌فرض روشن است
+  if (!env.BOT_KV) return true;
   const v = await env.BOT_KV.get("sec:protect_content");
   return v !== "0";
 }
@@ -577,7 +580,7 @@ async function checkGlobalFloodShield(env, cfg) {
 
 async function getUserBanStatus(env, userId) {
   if (!env.BOT_KV || !userId) return null;
-  return await env.BOT_KV.get(`ban:${userId}`); // null | "7d" | "perm"
+  return await env.BOT_KV.get(`ban:${userId}`);
 }
 
 async function banUserInKv(env, cfg, userObj, reason, ttlSec = SEVEN_DAYS_SEC, isPermanent = false) {
@@ -664,9 +667,8 @@ async function unbanUserInKv(env, uid) {
   } catch {}
 }
 
-// تله تأخیر فرسایشی (Tarpit) + پیام‌های فریبنده تصادفی برای خسته کردن مهاجم
 async function sendTarpitDecoy(env, cfg, uid, chatId, callbackId = null) {
-  await sleep(3200); // ۳.۲ ثانیه تأخیر عمدی برای معطل کردن ربات یا شخص مهاجم
+  await sleep(3200);
   const decoyText = DECOY_MESSAGES[Math.floor(Math.random() * DECOY_MESSAGES.length)];
   if (callbackId) {
     await tg(cfg, "answerCallbackQuery", { callback_query_id: callbackId, text: decoyText });
@@ -690,7 +692,6 @@ async function handleNonAdminInteraction(env, cfg, userObj, chatId, actionLabel,
 
   const banStatus = await getUserBanStatus(env, uid);
   if (banStatus) {
-    // اگر در دوران بن ۷ روزه همچنان سماجت کرد، ارتقای خودکار به بن دائمی
     if (banStatus === "7d" && env.BOT_KV) {
       const triesKey = `ban_tries:${uid}`;
       const tries = Number((await env.BOT_KV.get(triesKey)) || "0") + 1;
@@ -2288,11 +2289,11 @@ async function buildSignedPosterUrl(env, cfg, baseUrl, payload) {
   if (env.BOT_KV) {
     const pid = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
     await env.BOT_KV.put(`poster:${pid}`, JSON.stringify(payload), { expirationTtl: 240 });
-    const sig = await signPayload(cfg.WEBHOOK_SECRET, pid, exp);
+    const sig = await signPayload(cfg.POSTER_SECRET, pid, exp);
     return `${baseUrl}?poster=1&pid=${pid}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
   }
   const d = utf8ToBase64Url(JSON.stringify(payload));
-  const sig = await signPayload(cfg.WEBHOOK_SECRET, d, exp);
+  const sig = await signPayload(cfg.POSTER_SECRET, d, exp);
   return `${baseUrl}?poster=1&d=${d}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
 }
 
@@ -2416,6 +2417,7 @@ async function buildPanel(env) {
 }
 
 async function buildSecurityPanel(env) {
+  const cfg = getConfig(env);
   const panic = await isPanicMode(env);
   const protect = await isProtectContentEnabled(env);
   const allowed = await getAllowedChats(env);
@@ -2439,9 +2441,10 @@ async function buildSecurityPanel(env) {
   const text =
     `🛡️ <b>مرکز کنترل امنیت فرسایشی و امضای نامرئی</b>\n\n` +
     `• فیلتر آی‌پی رسمی سرورهای تلگرام: <b>فعال ✅</b>\n` +
+    `• سکرت اختصاصی پوسترساز (POSTER_SECRET): <b>${cfg.HAS_DEDICATED_POSTER_SECRET ? "مجزا و فعال ✅" : "مشترک با وب‌هوک ⚠️"}</b>\n` +
+    `• رمز عملیات حساس کلودفلر (ADMIN_PIN): <b>${cfg.HAS_ADMIN_PIN ? "متصل و فعال 🔐" : "تنظیم نشده ❌"}</b>\n` +
     `• تله تأخیر فرسایشی + ارتقای خودکار به بن دائمی: <b>فعال ✅</b>\n` +
     `• امضای نامرئی ۶۴ بیتی روی عکس‌ها: <b>فعال ✅</b> (<code>${botWm.code}</code>)\n` +
-    `• رمز تأیید عملیات حساس: <b>فعال 🔐</b>\n` +
     `• وضعیت قفل اضطراری (Panic): <b>${panic ? "🚨 روشن (قفل)" : "🟢 عادی"}</b>\n` +
     `• قفل ضد فوروارد و ذخیره محتوا: <b>${protect ? "🔒 روشن" : "🔓 خاموش"}</b>\n` +
     `• مصرف سهمیه امروز: <b>${quotaUsed} از ${DAILY_HEAVY_QUOTA_LIMIT}</b>\n` +
@@ -2481,9 +2484,21 @@ async function buildSecurityPanel(env) {
   };
 }
 
-// سیستم رمز تأیید عملیات حساس (رمز: 1857)
+// سیستم رمز تأیید عملیات حساس (خوانده‌شده از ADMIN_PIN در کلودفلر)
 async function requestPinVerification(env, cfg, chatId, messageId, action, target = "", label = "") {
   if (!env.BOT_KV) return;
+  if (!getAdminPin(env)) {
+    await showScreen(
+      cfg,
+      chatId,
+      messageId,
+      "⚠️ <b>متغیر <code>ADMIN_PIN</code> در کلودفلر تنظیم نشده است!</b>\nابتدا در بخش Secrets کلودفلر مقدار <code>ADMIN_PIN</code> را اضافه و Deploy کنید.",
+      { inline_keyboard: [[{ text: "🔙 بازگشت به پنل امنیت", callback_data: "sec:menu" }]] },
+      env
+    );
+    return;
+  }
+
   await env.BOT_KV.put(
     "sec:pending_pin",
     JSON.stringify({
@@ -2499,7 +2514,7 @@ async function requestPinVerification(env, cfg, chatId, messageId, action, targe
 
   const text =
     `🔐 <b>تأیید امنیتی دو مرحله‌ای</b>\n\n` +
-    `برای اجرای عملیات «<b>${escapeHtml(label)}</b>»، لطفاً رمز ۴ رقمی امنیتی را ارسال کنید:\n` +
+    `برای اجرای عملیات «<b>${escapeHtml(label)}</b>»، لطفاً رمز امنیتی کلودفلر را ارسال کنید:\n` +
     `⏳ <i>مهلت ارسال: ۲ دقیقه (پیام رمز شما بلافاصله پاک می‌شود)</i>`;
 
   await showScreen(
@@ -3134,10 +3149,11 @@ async function handleUpdate(env, update, baseUrl) {
         `🔍 <b>گزارش ممیزی سلامت و امنیت:</b>\n\n` +
         `• سلامت توکن ربات (BOT_TOKEN): ${me?.ok ? "✅ سالم و آنلاین" : "❌ خطا!"}\n` +
         `• توکن امنیتی وب‌هوک (WEBHOOK_SECRET): ${secretStrong ? "✅ قوی و فعال" : "⚠️ کوتاه است (بهتر است بالای ۱۶ کاراکتر باشد)"}\n` +
+        `• کلید اختصاصی پوسترها (POSTER_SECRET): ${cfg.HAS_DEDICATED_POSTER_SECRET ? "✅ مجزا و فعال" : "⚠️ تعریف نشده (در حال استفاده از وب‌هوک)"}\n` +
+        `• رمز عملیات حساس کلودفلر (ADMIN_PIN): ${cfg.HAS_ADMIN_PIN ? "✅ متصل و فعال 🔐" : "❌ در کلودفلر تعریف نشده!"}\n` +
         `• حافظه ضدهک و بن ۷ روزه/دائمی (BOT_KV): ${kvOk ? "✅ متصل و سالم" : "❌ متصل نیست!"}\n` +
         `• کلید جمینای (GEMINI_API_KEY): ${gemOk ? "✅ معتبر" : "⚠️ بررسی شود"}\n` +
         `• امضای نامرئی عکس‌ها: <b>فعال ✅</b> (<code>${botWm.code}</code>)\n` +
-        `• تله تأخیر فرسایشی + رمز عملیات حساس: <b>فعال 🔐</b>\n` +
         `• قفل تشخیص آنی کانال‌های غریبه: ${whSetup.ok ? "✅ با موفقیت همگام شد" : `⚠️ ${escapeHtml(whSetup.description || "خطا")}`}`;
 
       await showScreen(
@@ -3497,7 +3513,7 @@ async function handleUpdate(env, update, baseUrl) {
   const chatId = chat.id;
   const text = sanitizeUserInput(msg.text || "", 220);
 
-  // بررسی دریافت رمز ۴ رقمی (1857) برای عملیات حساس
+  // بررسی دریافت رمز امنیتی از کلودفلر برای عملیات حساس
   if (env.BOT_KV) {
     const pendingRaw = await env.BOT_KV.get("sec:pending_pin");
     if (pendingRaw) {
@@ -3508,7 +3524,7 @@ async function handleUpdate(env, update, baseUrl) {
       const entered = normalizeDigits(text);
       const expectedPin = getAdminPin(env);
 
-      if (entered === expectedPin) {
+      if (expectedPin && entered === expectedPin) {
         await env.BOT_KV.delete("sec:pending_pin");
         await executePrivilegedAction(env, cfg, chatId, pending.messageId, pending.action, pending.target);
         return;
@@ -3533,7 +3549,7 @@ async function handleUpdate(env, update, baseUrl) {
             cfg,
             chatId,
             pending.messageId,
-            `❌ <b>رمز اشتباه است!</b> (تلاش ${tries} از ۳)\nلطفاً رمز ۴ رقمی صحیح را برای «<b>${escapeHtml(pending.label)}</b>» ارسال کنید:`,
+            `❌ <b>رمز اشتباه است!</b> (تلاش ${tries} از ۳)\nلطفاً رمز امنیتی صحیح را برای «<b>${escapeHtml(pending.label)}</b>» ارسال کنید:`,
             { inline_keyboard: [[{ text: "❌ انصراف", callback_data: "sec:cancelpin" }]] },
             env
           );
@@ -3661,11 +3677,11 @@ export default {
         const exp = Number(url.searchParams.get("exp") || "0");
         const sig = url.searchParams.get("sig") || "";
 
-        if (!tokenData || !cfg.WEBHOOK_SECRET || !exp || Date.now() > exp) {
+        if (!tokenData || !cfg.POSTER_SECRET || !exp || Date.now() > exp) {
           return new Response("Forbidden", { status: 403 });
         }
 
-        const expected = await signPayload(cfg.WEBHOOK_SECRET, tokenData, exp);
+        const expected = await signPayload(cfg.POSTER_SECRET, tokenData, exp);
         if (!timingSafeEqual(sig, expected)) {
           ctx.waitUntil(
             (async () => {
