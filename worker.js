@@ -442,8 +442,13 @@ async function askGeminiJson(env, prompt, cacheKey, ttlSec = 1800, forceRefresh 
 
 ${prompt}`;
 
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
-  let lastErr = "Gemini پاسخ نداد";
+  const models = [
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+  ];
+  const errors = [];
 
   for (const model of models) {
     try {
@@ -452,18 +457,25 @@ ${prompt}`;
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: fullPrompt }] }],
+          contents: [{ role: "user", parts: [{ text: fullPrompt }] }],
           tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.1 },
         }),
       });
       if (!res.ok) {
-        lastErr = `Gemini ${model} HTTP ${res.status}`;
+        let detail = "";
+        try {
+          const errJson = await res.json();
+          detail = errJson?.error?.message ? ` (${errJson.error.message.slice(0, 70)})` : "";
+        } catch {}
+        errors.push(`${model}: HTTP ${res.status}${detail}`);
         continue;
       }
       const json = await res.json();
       const parts = json?.candidates?.[0]?.content?.parts || [];
-      const text = parts.map((p) => p.text || "").join("\n");
+      const text = parts
+        .filter((p) => !p.thought)
+        .map((p) => p.text || "")
+        .join("\n");
       const parsed = extractJsonFromText(text);
       if (parsed) {
         if (env.BOT_KV && cacheKey) {
@@ -471,12 +483,12 @@ ${prompt}`;
         }
         return { data: parsed, err: null };
       }
-      lastErr = "پاسخ Gemini قابل تبدیل به JSON نبود";
+      errors.push(`${model}: خروجی JSON نامعتبر`);
     } catch (e) {
-      lastErr = `Gemini: ${e.message}`;
+      errors.push(`${model}: ${e.message}`);
     }
   }
-  return { data: null, err: lastErr };
+  return { data: null, err: errors.join(" | ") || "Gemini پاسخ نداد" };
 }
 
 // --- دریافت اطلاعات پرسپولیس از سرچ زنده Gemini ---
