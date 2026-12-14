@@ -1,4 +1,4 @@
-// ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای (بارسلونا و پرسپولیس) - نسخه کامل
+// ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای کامل (بارسلونا و پرسپولیس)
 const TEAMS = {
   barca: {
     key: "barca",
@@ -7,9 +7,11 @@ const TEAMS = {
     tsdbId: "133739",
     emoji: "🔵🔴",
     logo: "https://a.espncdn.com/i/teamlogos/soccer/500/83.png",
-    bg: "linear-gradient(135deg, #0b132b 0%, #1d3557 45%, #7f1d1d 100%)",
+    bg: "linear-gradient(135deg, #0b132b 0%, #1d3557 48%, #7f1d1d 100%)",
     accent: "#fbbf24",
+    highlight: "rgba(59, 130, 246, 0.34)",
     badge: "FC BARCELONA",
+    leagueTitleFa: "لالیگا اسپانیا",
   },
   persepolis: {
     key: "persepolis",
@@ -19,12 +21,13 @@ const TEAMS = {
     emoji: "🔴⚪",
     logo: "https://upload.wikimedia.org/wikipedia/en/thumb/5/59/Persepolis_FC_logo.svg/512px-Persepolis_FC_logo.svg.png",
     bg: "linear-gradient(135deg, #2b060a 0%, #991b1b 52%, #111827 100%)",
-    accent: "#f87171",
+    accent: "#fca5a5",
+    highlight: "rgba(239, 68, 68, 0.36)",
     badge: "PERSEPOLIS FC",
+    leagueTitleFa: "لیگ برتر خلیج فارس",
   },
 };
 
-// دیکشنری فارسی‌سازی اسم تیم‌ها
 const TEAM_NAMES_FA = {
   "barcelona": "بارسلونا",
   "fc barcelona": "بارسلونا",
@@ -96,13 +99,9 @@ const TEAM_NAMES_FA = {
   "psv eindhoven": "آیندهوون",
   "feyenoord": "فاینورد",
   "celtic": "سلتیک",
-  "shakhtar donetsk": "شاختار دونتسک",
-  "red star belgrade": "ستاره سرخ بلگراد",
-  "young boys": "یانگ بویز",
   "club brugge": "کلوب بروژ",
   "galatasaray": "گالاتاسرای",
   "fenerbahce": "فنرباغچه",
-  // تیم‌های ایرانی و آسیایی
   "persepolis": "پرسپولیس",
   "persepolis fc": "پرسپولیس",
   "esteghlal": "استقلال",
@@ -121,7 +120,6 @@ const TEAM_NAMES_FA = {
   "malavan": "ملوان",
   "aluminium arak": "آلومینیوم اراک",
   "shams azar": "شمس‌آذر قزوین",
-  "shams azar qazvin": "شمس‌آذر قزوین",
   "nassaji mazandaran": "نساجی مازندران",
   "kheybar khorramabad": "خیبر خرم‌آباد",
   "chadormalou": "چادرملو اردکان",
@@ -138,13 +136,12 @@ const TEAM_NAMES_FA = {
   "al gharafa": "الغرافه",
   "al wasl": "الوصل",
   "al ain": "العین",
-  "pakhtakor": "پاختاکور",
-  "al shorta": "الشرطه",
 };
 
 function translateTeamName(name) {
   if (!name) return "نامشخص";
   const raw = String(name).trim();
+  if (/[\u0600-\u06FF]/.test(raw)) return raw;
   const key = raw
     .toLowerCase()
     .normalize("NFD")
@@ -155,9 +152,7 @@ function translateTeamName(name) {
   const exact = TEAM_NAMES_FA[raw.toLowerCase()] || TEAM_NAMES_FA[key];
   if (exact) return exact;
   for (const [k, v] of Object.entries(TEAM_NAMES_FA)) {
-    if (key.includes(k) || k.includes(key)) {
-      if (key.length >= 4) return v;
-    }
+    if (key.length >= 4 && (key.includes(k) || k.includes(key))) return v;
   }
   return raw;
 }
@@ -168,19 +163,35 @@ function translateLeagueAndType(leagueName, leagueSlug = "") {
     /friendly|exhibition|gamper|preseason|club friendl|international champions|دوستانه|تدارکاتی/i.test(txt);
 
   let nameFa = leagueName || "مسابقات فوتبال";
-  if (/champions league/i.test(txt) && /uefa/i.test(txt)) nameFa = "لیگ قهرمانان اروپا";
-  else if (/afc champions league elite/i.test(txt)) nameFa = "لیگ نخبگان آسیا";
-  else if (/afc champions/i.test(txt)) nameFa = "لیگ قهرمانان آسیا";
-  else if (/europa league/i.test(txt)) nameFa = "لیگ اروپا";
-  else if (/conference league/i.test(txt)) nameFa = "لیگ کنفرانس اروپا";
-  else if (/laliga|la liga|esp\.1|primera div/i.test(txt)) nameFa = "لالیگا اسپانیا";
-  else if (/copa del rey|esp\.copa/i.test(txt)) nameFa = "جام حذفی اسپانیا (کوپا دل ری)";
-  else if (/supercopa|super cup/i.test(txt) && /span|esp/i.test(txt)) nameFa = "سوپرجام اسپانیا";
-  else if (/persian gulf|iran.*pro league/i.test(txt)) nameFa = "لیگ برتر خلیج فارس";
-  else if (/hazfi/i.test(txt)) nameFa = "جام حذفی ایران";
-  else if (/club world cup/i.test(txt)) nameFa = "جام جهانی باشگاه‌ها";
-  else if (/joan gamper/i.test(txt)) nameFa = "جام خوان گمپر";
-  else if (isFriendly) nameFa = "بازی دوستانه باشگاهی";
+  if (/[\u0600-\u06FF]/.test(String(leagueName || ""))) {
+    nameFa = String(leagueName).trim();
+  } else if (/champions league/i.test(txt) && /uefa/i.test(txt)) {
+    nameFa = "لیگ قهرمانان اروپا";
+  } else if (/afc champions league elite/i.test(txt)) {
+    nameFa = "لیگ نخبگان آسیا";
+  } else if (/afc champions/i.test(txt)) {
+    nameFa = "لیگ قهرمانان آسیا";
+  } else if (/europa league/i.test(txt)) {
+    nameFa = "لیگ اروپا";
+  } else if (/conference league/i.test(txt)) {
+    nameFa = "لیگ کنفرانس اروپا";
+  } else if (/laliga|la liga|esp\.1|primera div/i.test(txt)) {
+    nameFa = "لالیگا اسپانیا";
+  } else if (/copa del rey|esp\.copa/i.test(txt)) {
+    nameFa = "جام حذفی اسپانیا (کوپا دل ری)";
+  } else if (/supercopa|super cup/i.test(txt) && /span|esp/i.test(txt)) {
+    nameFa = "سوپرجام اسپانیا";
+  } else if (/persian gulf|iran.*pro league/i.test(txt)) {
+    nameFa = "لیگ برتر خلیج فارس";
+  } else if (/hazfi/i.test(txt)) {
+    nameFa = "جام حذفی ایران";
+  } else if (/club world cup/i.test(txt)) {
+    nameFa = "جام جهانی باشگاه‌ها";
+  } else if (/joan gamper/i.test(txt)) {
+    nameFa = "جام خوان گمپر";
+  } else if (isFriendly) {
+    nameFa = "بازی دوستانه باشگاهی";
+  }
 
   return {
     leagueFa: nameFa,
@@ -192,31 +203,31 @@ function translateLeagueAndType(leagueName, leagueSlug = "") {
 
 function parseMatchStatus(statusObj) {
   const type = statusObj?.type || {};
-  const code = String(type.name || "").toUpperCase();
+  const code = String(type.name || statusObj?.code || "").toUpperCase();
   const state = String(type.state || "").toLowerCase();
-  const detail = String(type.shortDetail || type.detail || type.description || "");
+  const detail = String(type.shortDetail || type.detail || type.description || statusObj?.labelFa || "");
   const clock = String(statusObj?.displayClock || "");
-  const completed = Boolean(type.completed);
+  const completed = Boolean(type.completed || statusObj?.completed);
 
-  if (/DELAY/.test(code) || /delay/i.test(detail)) {
+  if (/DELAY/.test(code) || /delay|تأخیر|تاخیر/i.test(detail)) {
     return { code: "DELAYED", isLive: false, isDelayed: true, completed: false, labelFa: "⏳ بازی با تأخیر همراه شده" };
   }
-  if (/POSTPONED/.test(code) || /postpon/i.test(detail)) {
+  if (/POSTPONED/.test(code) || /postpon|معوقه|تعویق/i.test(detail)) {
     return { code: "POSTPONED", isLive: false, isDelayed: true, completed: false, labelFa: "⚠️ بازی به تعویق افتاده (معوقه)" };
   }
-  if (/CANCEL/.test(code) || /cancel/i.test(detail)) {
+  if (/CANCEL/.test(code) || /cancel|لغو/i.test(detail)) {
     return { code: "CANCELED", isLive: false, isDelayed: true, completed: false, labelFa: "❌ بازی لغو شده" };
   }
-  if (/SUSPENDED|ABANDONED/.test(code) || /suspend|abandon/i.test(detail)) {
+  if (/SUSPENDED|ABANDONED/.test(code) || /suspend|abandon|متوقف/i.test(detail)) {
     return { code: "SUSPENDED", isLive: false, isDelayed: true, completed: false, labelFa: "⏸️ بازی متوقف شده" };
   }
-  if (/HALFTIME/.test(code)) {
+  if (/HALFTIME/.test(code) || /بین دو نیمه/i.test(detail)) {
     return { code: "HALFTIME", isLive: true, isDelayed: false, completed: false, labelFa: "⏸️ بین دو نیمه" };
   }
   if (/SHOOTOUT|PEN/.test(code) && state === "in") {
     return { code: "SHOOTOUT", isLive: true, isDelayed: false, completed: false, labelFa: "🎯 زنده — ضربات پنالتی" };
   }
-  if (state === "in") {
+  if (state === "in" || code === "LIVE") {
     const minTxt = clock ? ` (دقیقه ${clock})` : "";
     return { code: "LIVE", isLive: true, isDelayed: false, completed: false, labelFa: `🔴 زنده${minTxt}` };
   }
@@ -226,7 +237,7 @@ function parseMatchStatus(statusObj) {
   if (/FINAL_AET|AET|OVERTIME/.test(code) && completed) {
     return { code: "FINAL_AET", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی (وقت اضافه)" };
   }
-  if (completed || state === "post") {
+  if (completed || state === "post" || code === "FINAL") {
     return { code: "FINAL", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی" };
   }
   return { code: "SCHEDULED", isLive: false, isDelayed: false, completed: false, labelFa: "📅 برنامه‌ریزی‌شده" };
@@ -282,6 +293,7 @@ function getConfig(env) {
     BOT_TOKEN: env.BOT_TOKEN || "",
     ADMIN_ID: String(env.ADMIN_ID || ""),
     WEBHOOK_SECRET: String(env.WEBHOOK_SECRET || ""),
+    GEMINI_API_KEY: String(env.GEMINI_API_KEY || ""),
     TELEGRAM_API: `https://api.telegram.org/bot${env.BOT_TOKEN}`,
   };
 }
@@ -300,10 +312,9 @@ async function tg(cfg, method, body) {
 }
 
 function formatIranDateFromIso(isoStr) {
+  if (!isoStr) return { dateFa: "نامشخص", timeFa: "نامشخص", ts: 0, tehranDay: "" };
   const d = new Date(isoStr);
-  if (isNaN(d.getTime())) {
-    return { dateFa: "نامشخص", timeFa: "نامشخص", ts: 0, tehranDay: "" };
-  }
+  if (isNaN(d.getTime())) return { dateFa: "نامشخص", timeFa: "نامشخص", ts: 0, tehranDay: "" };
   const dateFa = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
     weekday: "long",
     day: "numeric",
@@ -333,12 +344,19 @@ function getTehranNowInfo() {
     day: "2-digit",
     timeZone: "Asia/Tehran",
   }).format(now);
+  const persianToday = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Tehran",
+  }).format(now);
   const hourStr = new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
     hour12: false,
     timeZone: "Asia/Tehran",
   }).format(now);
-  return { ts: now.getTime(), tehranDay, tehranHour: Number(hourStr) || 0 };
+  return { ts: now.getTime(), tehranDay, persianToday, tehranHour: Number(hourStr) || 0 };
 }
 
 function formatCountdownFa(targetTs) {
@@ -356,15 +374,17 @@ function formatCountdownFa(targetTs) {
   return parts.length ? `⏳ ${parts.join(" و ")} تا شروع بازی` : "⏳ کمتر از یک دقیقه تا شروع!";
 }
 
-async function fetchWithTimeout(url, ms = 8500, accept = "application/json") {
+async function fetchWithTimeout(url, ms = 12000, accept = "application/json", init = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
     return await fetch(url, {
+      ...init,
       signal: ctrl.signal,
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         Accept: accept,
+        ...(init.headers || {}),
       },
     });
   } finally {
@@ -384,7 +404,175 @@ function getCompetitorLogo(c) {
   return c?.team?.logo || c?.team?.logos?.[0]?.href || "";
 }
 
-// --- دریافت اطلاعات از ESPN (مخصوص بارسلونا) ---
+// --- موتور سرچ زنده گوگل با Gemini API (مخصوص پرسپولیس، گلزنان و H2H) ---
+function extractJsonFromText(text) {
+  if (!text) return null;
+  const cleaned = String(text).replace(/```json\s*/gi, "").replace(/```/g, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    return JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+async function askGeminiJson(env, prompt, cacheKey, ttlSec = 1800, forceRefresh = false) {
+  if (!forceRefresh && env.BOT_KV && cacheKey) {
+    const cached = await env.BOT_KV.get(cacheKey);
+    if (cached) {
+      try {
+        return { data: JSON.parse(cached), err: null };
+      } catch {}
+    }
+  }
+
+  const apiKey = String(env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    return {
+      data: null,
+      err: "کلید GEMINI_API_KEY در تنظیمات کلودفلر وارد نشده است.",
+    };
+  }
+
+  const nowInfo = getTehranNowInfo();
+  const fullPrompt = `تاریخ امروز به وقت تهران: ${nowInfo.tehranDay} (${nowInfo.persianToday}).
+با استفاده از جستجوی زنده گوگل، اطلاعات دقیق و به‌روز پیدا کن و فقط و فقط یک شیء JSON معتبر (بدون هیچ متن اضافه‌ای قبل یا بعدش) برگردان. تمام نام تیم‌ها، جام‌ها و تاریخ‌ها به فارسی روان باشند.
+
+${prompt}`;
+
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastErr = "Gemini پاسخ نداد";
+
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetchWithTimeout(url, 22000, "application/json", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: fullPrompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.1 },
+        }),
+      });
+      if (!res.ok) {
+        lastErr = `Gemini ${model} HTTP ${res.status}`;
+        continue;
+      }
+      const json = await res.json();
+      const parts = json?.candidates?.[0]?.content?.parts || [];
+      const text = parts.map((p) => p.text || "").join("\n");
+      const parsed = extractJsonFromText(text);
+      if (parsed) {
+        if (env.BOT_KV && cacheKey) {
+          await env.BOT_KV.put(cacheKey, JSON.stringify(parsed), { expirationTtl: ttlSec });
+        }
+        return { data: parsed, err: null };
+      }
+      lastErr = "پاسخ Gemini قابل تبدیل به JSON نبود";
+    } catch (e) {
+      lastErr = `Gemini: ${e.message}`;
+    }
+  }
+  return { data: null, err: lastErr };
+}
+
+// --- دریافت اطلاعات پرسپولیس از سرچ زنده Gemini ---
+async function fetchPersepolisEventViaGemini(env, type = "next", forceRefresh = false, cacheTtl = 1800) {
+  const isNext = type === "next";
+  const prompt = isNext
+    ? `اطلاعات بازی بعدی (یا بازی زنده فعلی) تیم فوتبال پرسپولیس تهران را پیدا کن.
+خروجی JSON دقیقاً با این کلیدها:
+{
+  "found": true,
+  "home": "نام فارسی تیم میزبان",
+  "away": "نام فارسی تیم مهمان",
+  "league": "نام فارسی رقابت (مثلاً لیگ برتر خلیج فارس یا جام حذفی ایران یا لیگ نخبگان آسیا)",
+  "isFriendly": false,
+  "isoDate": "تاریخ و ساعت دقیق به فرمت ISO با منطقه زمانی تهران مثل 2026-12-18T17:30:00+03:30 یا رشته خالی اگر نامشخص است",
+  "dateFa": "تاریخ شمسی مثل جمعه ۲۸ آذر",
+  "timeFa": "ساعت به وقت ایران مثل ۱۷:۳۰",
+  "venue": "نام ورزشگاه و شهر به فارسی",
+  "statusCode": "SCHEDULED یا LIVE یا DELAYED یا POSTPONED یا CANCELED",
+  "homeScore": null,
+  "awayScore": null
+}`
+    : `نتیجه آخرین بازی انجام‌شده و تمام‌شده تیم فوتبال پرسپولیس تهران را پیدا کن.
+خروجی JSON دقیقاً با این کلیدها:
+{
+  "found": true,
+  "home": "نام فارسی تیم میزبان",
+  "away": "نام فارسی تیم مهمان",
+  "league": "نام فارسی رقابت",
+  "isFriendly": false,
+  "isoDate": "تاریخ بازی به فرمت ISO یا رشته خالی",
+  "dateFa": "تاریخ شمسی بازی",
+  "timeFa": "",
+  "venue": "نام ورزشگاه به فارسی",
+  "statusCode": "FINAL",
+  "homeScore": "0",
+  "awayScore": "0",
+  "scorers": ["نام گلزن و دقیقه به فارسی"]
+}`;
+
+  const { data, err } = await askGeminiJson(env, prompt, `gem:pers:ev:${type}`, cacheTtl, forceRefresh);
+  if (!data || !data.found || !data.home || !data.away) {
+    return { event: null, err: err || "بازی پرسپولیس پیدا نشد" };
+  }
+
+  const lg = translateLeagueAndType(data.league || "لیگ برتر خلیج فارس");
+  if (typeof data.isFriendly === "boolean") {
+    lg.isFriendly = data.isFriendly;
+    lg.matchTypeFa = data.isFriendly ? "🤝 بازی دوستانه" : "🏆 بازی رسمی";
+    lg.matchTypeShort = data.isFriendly ? "بازی دوستانه" : "بازی رسمی";
+  }
+
+  const st = parseMatchStatus({
+    code: data.statusCode || (isNext ? "SCHEDULED" : "FINAL"),
+    completed: !isNext,
+  });
+
+  const isoDate = data.isoDate || "";
+  const parsedTs = isoDate ? new Date(isoDate).getTime() : 0;
+  const isTargetHome = /پرسپولیس|persepolis/i.test(data.home);
+  const stableId = `pers_${(data.home + data.away + (data.dateFa || "")).replace(/\s+/g, "").slice(0, 24)}`;
+
+  return {
+    event: {
+      source: "gemini",
+      idEvent: stableId,
+      leagueSlug: "iran.pro",
+      isoDate,
+      dateFaOverride: data.dateFa || "",
+      timeFaOverride: data.timeFa || "",
+      ts: isNaN(parsedTs) ? 0 : parsedTs,
+      completed: !isNext || st.completed,
+      status: st,
+      homeRaw: data.home,
+      awayRaw: data.away,
+      home: translateTeamName(data.home),
+      away: translateTeamName(data.away),
+      homeLogo: isTargetHome ? TEAMS.persepolis.logo : "",
+      awayLogo: !isTargetHome ? TEAMS.persepolis.logo : "",
+      homeScore: data.homeScore ?? null,
+      awayScore: data.awayScore ?? null,
+      homePen: null,
+      awayPen: null,
+      league: lg.leagueFa,
+      isFriendly: lg.isFriendly,
+      matchTypeFa: lg.matchTypeFa,
+      matchTypeShort: lg.matchTypeShort,
+      venue: data.venue || "",
+      isTargetHome,
+      scorers: Array.isArray(data.scorers) ? data.scorers : [],
+    },
+    err: null,
+  };
+}
+
+// --- دریافت اطلاعات بارسلونا از ESPN ---
 async function fetchEspnSchedule(espnTeamId, fixture = false) {
   const urls = fixture
     ? [
@@ -400,14 +588,14 @@ async function fetchEspnSchedule(espnTeamId, fixture = false) {
 
   for (const url of urls) {
     try {
-      const res = await fetchWithTimeout(url);
+      const res = await fetchWithTimeout(url, 9000);
       if (!res.ok) {
         lastErr = `ESPN HTTP ${res.status}`;
         continue;
       }
       const data = await res.json();
       const events = Array.isArray(data?.events) ? data.events : [];
-      if (events.length === 0) {
+      if (!events.length) {
         lastErr = "ESPN events خالی است";
         continue;
       }
@@ -429,7 +617,6 @@ async function fetchEspnSchedule(espnTeamId, fixture = false) {
           const venueName = comp.venue?.fullName || "";
           const venueCity = comp.venue?.address?.city || "";
           const venue = venueName ? (venueCity ? `${venueName} (${venueCity})` : venueName) : "";
-
           const isTargetHome = String(homeObj.team?.id || "") === String(espnTeamId);
 
           return {
@@ -437,6 +624,8 @@ async function fetchEspnSchedule(espnTeamId, fixture = false) {
             idEvent: String(ev.id || ""),
             leagueSlug,
             isoDate: ev.date,
+            dateFaOverride: "",
+            timeFaOverride: "",
             ts: isNaN(ts) ? 0 : ts,
             completed: st.completed,
             status: st,
@@ -456,6 +645,7 @@ async function fetchEspnSchedule(espnTeamId, fixture = false) {
             matchTypeShort: lg.matchTypeShort,
             venue,
             isTargetHome,
+            scorers: [],
           };
         })
         .filter(Boolean);
@@ -473,7 +663,6 @@ async function fetchFromEspn(espnTeamId, type = "next") {
   if (type === "next") {
     const { events, err } = await fetchEspnSchedule(espnTeamId, true);
     if (!events.length) return { event: null, err };
-    // اولویت: بازی زنده یا بازی‌های آینده (حتی اگر تأخیر/معوقه خورده باشن)
     const live = events.find((e) => e.status.isLive);
     if (live) return { event: live, err: null };
     const upcoming = events
@@ -488,13 +677,13 @@ async function fetchFromEspn(espnTeamId, type = "next") {
   }
 }
 
-// --- جزئیات کامل یک بازی از ESPN (ترکیب، گلزنان، آمار و نتیجه زنده) ---
 async function fetchEspnSummary(eventId, leagueSlug = "all") {
   const slugs = Array.from(new Set([leagueSlug || "all", "all", "esp.1", "uefa.champions", "esp.copa_del_rey"]));
   for (const sl of slugs) {
     try {
       const res = await fetchWithTimeout(
-        `https://site.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(sl)}/summary?event=${encodeURIComponent(eventId)}`
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(sl)}/summary?event=${encodeURIComponent(eventId)}`,
+        9000
       );
       if (!res.ok) continue;
       const data = await res.json();
@@ -506,158 +695,431 @@ async function fetchEspnSummary(eventId, leagueSlug = "all") {
   return null;
 }
 
-// --- دریافت اطلاعات از TheSportsDB (پرسپولیس + پشتیبان) ---
-async function fetchFromTsdb(tsdbId, type = "next", teamKey = "persepolis") {
-  const endpoint = type === "next" ? "eventsnext.php" : "eventslast.php";
-  const keys = ["123", "3"];
-  let lastErr = "TSDB پاسخ نداد";
+async function fetchTeamEvent(env, teamKey, type = "next", forceRefresh = false, geminiTtl = 1800) {
+  const team = TEAMS[teamKey];
+  if (team.espnId) {
+    const r = await fetchFromEspn(team.espnId, type);
+    if (r.event) return { event: r.event, err: null };
+    return { event: null, err: r.err };
+  }
+  return await fetchPersepolisEventViaGemini(env, type, forceRefresh, geminiTtl);
+}
 
-  for (const apiKey of keys) {
+// --- ساخت داده جدول رده‌بندی و فرم (لالیگا از ESPN / لیگ برتر ایران از Gemini) ---
+async function fetchStandingsData(env, teamKey, forceRefresh = false) {
+  const team = TEAMS[teamKey];
+  if (teamKey === "barca") {
+    const rows = [];
     try {
-      const res = await fetchWithTimeout(
-        `https://www.thesportsdb.com/api/v1/json/${apiKey}/${endpoint}?id=${tsdbId}`
-      );
-      if (!res.ok) {
-        lastErr = `TSDB HTTP ${res.status}`;
-        continue;
+      const res = await fetchWithTimeout("https://site.api.espn.com/apis/v2/sports/soccer/esp.1/standings", 9000);
+      if (res.ok) {
+        const data = await res.json();
+        const entries = data?.children?.[0]?.standings?.entries || data?.standings?.entries || [];
+        const getVal = (entry, names) => {
+          for (const n of names) {
+            const s = entry.stats?.find((x) => x.name === n);
+            if (s !== undefined) return s.displayValue ?? s.value ?? "0";
+          }
+          return "0";
+        };
+        const sorted = [...entries].sort((a, b) => Number(getVal(a, ["rank"])) - Number(getVal(b, ["rank"])));
+        const top = sorted.slice(0, 10);
+        const barcaEntry = sorted.find((e) => String(e.team?.id) === "83");
+        const list = barcaEntry && !top.some((e) => String(e.team?.id) === "83") ? [...top.slice(0, 9), barcaEntry] : top;
+
+        for (const e of list) {
+          rows.push({
+            rank: String(getVal(e, ["rank"])),
+            name: translateTeamName(e.team?.displayName || e.team?.shortDisplayName),
+            logo: e.team?.logos?.[0]?.href || "",
+            played: String(getVal(e, ["gamesPlayed"])),
+            gd: String(getVal(e, ["pointDifferential", "goalDifferential"])),
+            pts: String(getVal(e, ["points"])),
+            highlight: String(e.team?.id) === "83",
+          });
+        }
       }
-      const data = await res.json();
-      const list = type === "next" ? data?.events : data?.results;
-      if (!Array.isArray(list) || list.length === 0) {
-        lastErr = `TSDB ${type} خالی است`;
-        continue;
+    } catch {}
+
+    const form = [];
+    const { events } = await fetchEspnSchedule("83", false);
+    const finished = events.filter((e) => e.completed).sort((a, b) => b.ts - a.ts).slice(0, 5);
+    for (const ev of finished) {
+      const hs = Number(ev.homeScore);
+      const as = Number(ev.awayScore);
+      const gf = ev.isTargetHome ? hs : as;
+      const ga = ev.isTargetHome ? as : hs;
+      const opp = ev.isTargetHome ? ev.away : ev.home;
+      form.push({
+        res: gf > ga ? "W" : gf < ga ? "L" : "D",
+        score: `${gf}-${ga}`,
+        opp,
+      });
+    }
+
+    if (!rows.length) return { payload: null, err: "دریافت جدول لالیگا از ESPN ناموفق بود" };
+    return {
+      payload: {
+        kind: "standings",
+        teamKey: "barca",
+        title: "جدول رده‌بندی لالیگا اسپانیا",
+        subtitle: "۱۰ تیم برتر و فرم ۵ بازی اخیر بارسلونا",
+        rows,
+        form,
+      },
+      err: null,
+    };
+  }
+
+  // پرسپولیس و لیگ برتر ایران از طریق سرچ زنده Gemini
+  const prompt = `جدول رده‌بندی فعلی و به‌روز لیگ برتر فوتبال ایران (لیگ برتر خلیج فارس) شامل ۱۰ تیم اول (و حتماً پرسپولیس اگر بیرون از ۱۰ تیم بود) به همراه فرم ۵ بازی اخیر تیم پرسپولیس را پیدا کن.
+خروجی JSON دقیقاً با این ساختار:
+{
+  "rows": [
+    {"rank": "1", "name": "نام فارسی تیم", "played": "12", "gd": "+10", "pts": "26", "highlight": false}
+  ],
+  "form": [
+    {"res": "W یا D یا L", "score": "2-1", "opp": "نام فارسی حریف"}
+  ]
+}
+نکته: برای ردیف تیم پرسپولیس مقدار highlight را true بگذار.`;
+
+  const { data, err } = await askGeminiJson(env, prompt, "gem:pers:standings", 7200, forceRefresh);
+  if (!data || !Array.isArray(data.rows) || !data.rows.length) {
+    return { payload: null, err: err || "جدول لیگ برتر ایران پیدا نشد" };
+  }
+
+  const rows = data.rows.slice(0, 10).map((r) => {
+    const isPers = Boolean(r.highlight) || /پرسپولیس|persepolis/i.test(String(r.name || ""));
+    return {
+      rank: String(r.rank ?? ""),
+      name: translateTeamName(r.name),
+      logo: isPers ? team.logo : "",
+      played: String(r.played ?? "-"),
+      gd: String(r.gd ?? "0"),
+      pts: String(r.pts ?? "0"),
+      highlight: isPers,
+    };
+  });
+
+  const form = (Array.isArray(data.form) ? data.form : []).slice(0, 5).map((f) => ({
+    res: ["W", "D", "L"].includes(String(f.res || "").toUpperCase()) ? String(f.res).toUpperCase() : "D",
+    score: String(f.score || ""),
+    opp: translateTeamName(f.opp || ""),
+  }));
+
+  return {
+    payload: {
+      kind: "standings",
+      teamKey: "persepolis",
+      title: "جدول لیگ برتر خلیج فارس",
+      subtitle: "بالای جدول و فرم ۵ بازی اخیر پرسپولیس",
+      rows,
+      form,
+    },
+    err: null,
+  };
+}
+
+// --- ساخت داده برنامه ۵ بازی آینده ---
+async function fetchUpcomingFiveData(env, teamKey, forceRefresh = false) {
+  if (teamKey === "barca") {
+    const { events, err } = await fetchEspnSchedule("83", true);
+    const now = Date.now();
+    const list = events
+      .filter((e) => !e.completed && (e.ts === 0 || e.ts > now - 3 * 3600 * 1000))
+      .sort((a, b) => a.ts - b.ts)
+      .slice(0, 5);
+    if (!list.length) return { payload: null, err: err || "بازی آینده‌ای ثبت نشده" };
+
+    const items = list.map((ev) => {
+      const dt = formatIranDateFromIso(ev.isoDate);
+      return {
+        opp: ev.isTargetHome ? ev.away : ev.home,
+        oppLogo: ev.isTargetHome ? ev.awayLogo : ev.homeLogo,
+        isHome: ev.isTargetHome,
+        league: ev.league,
+        matchTypeShort: ev.matchTypeShort,
+        dateFa: dt.dateFa,
+        timeFa: dt.timeFa,
+        statusLabel: ev.status?.isDelayed ? ev.status.labelFa : "",
+      };
+    });
+
+    return {
+      payload: {
+        kind: "schedule",
+        teamKey: "barca",
+        title: "برنامه ۵ بازی آینده بارسلونا",
+        items,
+      },
+      err: null,
+    };
+  }
+
+  const prompt = `برنامه ۵ بازی آینده (یا هر تعداد بازی آینده اعلام‌شده تا ۵ بازی) تیم فوتبال پرسپولیس تهران در تمام رقابت‌ها (لیگ برتر ایران، جام حذفی، لیگ نخبگان آسیا و دوستانه) را پیدا کن.
+خروجی JSON دقیقاً با این ساختار:
+{
+  "items": [
+    {
+      "opp": "نام فارسی تیم حریف",
+      "isHome": true,
+      "league": "نام فارسی رقابت",
+      "isFriendly": false,
+      "dateFa": "تاریخ شمسی مثل جمعه ۲۸ آذر",
+      "timeFa": "ساعت به وقت ایران مثل ۱۷:۳۰ یا نامشخص"
+    }
+  ]
+}`;
+
+  const { data, err } = await askGeminiJson(env, prompt, "gem:pers:schedule5", 7200, forceRefresh);
+  if (!data || !Array.isArray(data.items) || !data.items.length) {
+    return { payload: null, err: err || "برنامه ۵ بازی آینده پرسپولیس پیدا نشد" };
+  }
+
+  const items = data.items.slice(0, 5).map((it) => ({
+    opp: translateTeamName(it.opp),
+    oppLogo: "",
+    isHome: Boolean(it.isHome),
+    league: translateLeagueAndType(it.league || "لیگ برتر خلیج فارس").leagueFa,
+    matchTypeShort: it.isFriendly ? "بازی دوستانه" : "بازی رسمی",
+    dateFa: String(it.dateFa || "تاریخ نامشخص"),
+    timeFa: String(it.timeFa || "ساعت نامشخص"),
+    statusLabel: "",
+  }));
+
+  return {
+    payload: {
+      kind: "schedule",
+      teamKey: "persepolis",
+      title: "برنامه ۵ بازی آینده پرسپولیس",
+      items,
+    },
+    err: null,
+  };
+}
+
+// --- ساخت داده برترین گلزنان و پاس‌گل‌دهنده‌ها ---
+async function fetchTopScorersData(env, teamKey, forceRefresh = false) {
+  const isBarca = teamKey === "barca";
+  const leaguePromptName = isBarca
+    ? "لالیگا اسپانیا (فصل جاری)"
+    : "لیگ برتر فوتبال ایران - خلیج فارس (فصل جاری)";
+
+  const prompt = `فهرست ۵ گلزن برتر (Top Scorers) و ۵ پاسور برتر (Top Assists) فعلی در ${leaguePromptName} را پیدا کن.
+خروجی JSON دقیقاً با این ساختار:
+{
+  "goals": [
+    {"name": "نام فارسی بازیکن", "team": "نام فارسی باشگاه", "count": "14"}
+  ],
+  "assists": [
+    {"name": "نام فارسی بازیکن", "team": "نام فارسی باشگاه", "count": "8"}
+  ]
+}`;
+
+  const { data, err } = await askGeminiJson(env, prompt, `gem:${teamKey}:scorers`, 21600, forceRefresh);
+  if (!data || (!Array.isArray(data.goals) && !Array.isArray(data.assists))) {
+    return { payload: null, err: err || "آمار گلزنان پیدا نشد" };
+  }
+
+  return {
+    payload: {
+      kind: "scorers",
+      teamKey,
+      title: isBarca ? "برترین گلزنان و پاسورهای لالیگا" : "برترین گلزنان و پاسورهای لیگ برتر",
+      goals: (data.goals || []).slice(0, 5).map((x) => ({
+        name: String(x.name || "نامشخص"),
+        team: translateTeamName(x.team || ""),
+        count: String(x.count ?? "0"),
+      })),
+      assists: (data.assists || []).slice(0, 5).map((x) => ({
+        name: String(x.name || "نامشخص"),
+        team: translateTeamName(x.team || ""),
+        count: String(x.count ?? "0"),
+      })),
+    },
+    err: null,
+  };
+}
+
+// --- ساخت داده تقابل‌های رو در رو (H2H) ---
+async function fetchH2HData(env, teamKey, ev, forceRefresh = false) {
+  let homeWins = 0;
+  let awayWins = 0;
+  let draws = 0;
+  let meetings = [];
+
+  if (ev.source === "espn" && ev.idEvent) {
+    const summary = await fetchEspnSummary(ev.idEvent, ev.leagueSlug);
+    const h2hArr = Array.isArray(summary?.headToHeadGames) ? summary.headToHeadGames : [];
+    const eventsList = h2hArr.flatMap((g) => (Array.isArray(g.events) ? g.events : []));
+    const unique = [];
+    const seen = new Set();
+    for (const m of eventsList) {
+      const id = String(m.id || m.gameDate || Math.random());
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (m.homeTeamScore === undefined || m.awayTeamScore === undefined) continue;
+      unique.push(m);
+    }
+
+    if (unique.length >= 2) {
+      const top5 = unique.slice(0, 5);
+      for (const m of top5) {
+        const hs = Number(m.homeTeamScore);
+        const as = Number(m.awayTeamScore);
+        const hName = translateTeamName(m.homeTeam?.displayName || m.homeTeam?.name || ev.home);
+        const aName = translateTeamName(m.awayTeam?.displayName || m.awayTeam?.name || ev.away);
+        const dt = formatIranDateFromIso(m.gameDate);
+        if (hs === as) draws++;
+        else if ((hs > as && hName === ev.home) || (as > hs && aName === ev.home)) homeWins++;
+        else awayWins++;
+        meetings.push({
+          home: hName,
+          away: aName,
+          score: `${hs} - ${as}`,
+          dateFa: dt.dateFa !== "نامشخص" ? dt.dateFa : "",
+          league: translateLeagueAndType(m.leagueName || ev.league).leagueFa,
+        });
       }
-
-      const parsed = list
-        .map((ev) => {
-          const cleanTime = (ev.strTime || "00:00:00").slice(0, 8);
-          const rawTs = (ev.strTimestamp || "").trim();
-          const isoDate = rawTs
-            ? /([zZ]|[+-]\d{2}:?\d{2})$/.test(rawTs)
-              ? rawTs
-              : `${rawTs}Z`
-            : ev.dateEvent
-            ? `${ev.dateEvent}T${cleanTime}Z`
-            : "";
-          const ts = new Date(isoDate).getTime();
-          const lg = translateLeagueAndType(ev.strLeague || "مسابقات");
-          const rawStatus = String(ev.strStatus || "");
-          const isPostponed = /postpon|cancel|delay|abandon/i.test(rawStatus);
-          const completed = type === "last" && ev.intHomeScore !== null && ev.intAwayScore !== null;
-
-          const status = isPostponed
-            ? { code: "POSTPONED", isLive: false, isDelayed: true, completed: false, labelFa: "⚠️ بازی با تأخیر / معوقه" }
-            : completed
-            ? { code: "FINAL", isLive: false, isDelayed: false, completed: true, labelFa: "🏁 پایان بازی" }
-            : { code: "SCHEDULED", isLive: false, isDelayed: false, completed: false, labelFa: "📅 برنامه‌ریزی‌شده" };
-
-          const homeRaw = ev.strHomeTeam || "تیم اول";
-          const awayRaw = ev.strAwayTeam || "تیم دوم";
-          const isTargetHome =
-            String(ev.idHomeTeam || "") === String(tsdbId) ||
-            (teamKey === "persepolis" && /persepolis/i.test(homeRaw)) ||
-            (teamKey === "barca" && /barcelona/i.test(homeRaw));
-
-          const homeLogo =
-            ev.strHomeTeamBadge || (isTargetHome ? TEAMS[teamKey].logo : "");
-          const awayLogo =
-            ev.strAwayTeamBadge || (!isTargetHome ? TEAMS[teamKey].logo : "");
-
-          return {
-            source: "tsdb",
-            idEvent: String(ev.idEvent || ""),
-            leagueSlug: "",
-            isoDate,
-            ts: isNaN(ts) ? 0 : ts,
-            completed,
-            status,
-            homeRaw,
-            awayRaw,
-            home: translateTeamName(homeRaw),
-            away: translateTeamName(awayRaw),
-            homeLogo,
-            awayLogo,
-            homeScore: ev.intHomeScore,
-            awayScore: ev.intAwayScore,
-            homePen: null,
-            awayPen: null,
-            league: lg.leagueFa,
-            isFriendly: lg.isFriendly,
-            matchTypeFa: lg.matchTypeFa,
-            matchTypeShort: lg.matchTypeShort,
-            venue: ev.strVenue || "",
-            isTargetHome,
-          };
-        })
-        .sort((a, b) => (type === "next" ? a.ts - b.ts : b.ts - a.ts));
-
-      return { event: parsed[0] || null, err: null };
-    } catch (e) {
-      lastErr = `TSDB: ${e.message}`;
     }
   }
-  return { event: null, err: lastErr };
-}
 
-async function fetchTeamEvent(teamKey, type = "next") {
-  const team = TEAMS[teamKey];
-  const errors = [];
-  if (team.espnId) {
-    const r1 = await fetchFromEspn(team.espnId, type);
-    if (r1.event) return { event: r1.event, err: null };
-    if (r1.err) errors.push(r1.err);
+  if (!meetings.length) {
+    const prompt = `آمار ۵ تقابل رسمی اخیر (Head to Head) بین دو تیم فوتبال «${ev.home}» و «${ev.away}» را پیدا کن.
+خروجی JSON دقیقاً با این ساختار:
+{
+  "homeWins": 3,
+  "draws": 1,
+  "awayWins": 1,
+  "meetings": [
+    {"home": "نام فارسی میزبان آن بازی", "away": "نام فارسی مهمان آن بازی", "score": "2 - 1", "dateFa": "مثلاً آبان ۱۴۰۴", "league": "نام فارسی رقابت"}
+  ]
+}
+نکته: homeWins تعداد بردهای تیم «${ev.home}» و awayWins تعداد بردهای تیم «${ev.away}» در این ۵ بازی باشد.`;
+
+    const cacheKey = `gem:h2h:${teamKey}:${ev.idEvent}`;
+    const { data, err } = await askGeminiJson(env, prompt, cacheKey, 21600, forceRefresh);
+    if (!data || !Array.isArray(data.meetings) || !data.meetings.length) {
+      return { payload: null, err: err || "اطلاعات تقابل‌های رو در رو پیدا نشد" };
+    }
+    homeWins = Number(data.homeWins || 0);
+    draws = Number(data.draws || 0);
+    awayWins = Number(data.awayWins || 0);
+    meetings = data.meetings.slice(0, 5).map((m) => ({
+      home: translateTeamName(m.home),
+      away: translateTeamName(m.away),
+      score: String(m.score || "-"),
+      dateFa: String(m.dateFa || ""),
+      league: translateLeagueAndType(m.league || ev.league).leagueFa,
+    }));
   }
-  const r2 = await fetchFromTsdb(team.tsdbId, type, teamKey);
-  if (r2.event) return { event: r2.event, err: null };
-  if (r2.err) errors.push(r2.err);
-  return { event: null, err: errors.join(" | ") };
+
+  return {
+    payload: {
+      kind: "h2h",
+      teamKey,
+      home: ev.home,
+      away: ev.away,
+      homeLogo: ev.homeLogo || "",
+      awayLogo: ev.awayLogo || "",
+      homeWins,
+      draws,
+      awayWins,
+      meetings,
+    },
+    err: null,
+  };
 }
 
-// --- استخراج ترکیب اصلی از ESPN Summary ---
-function formatLineupMessage(summary, fallbackTitle = "") {
+// --- استخراج ترکیب برای زمین چمن شیشه‌ای ---
+function parseFormationRows(formationStr, starters) {
+  const nums = String(formationStr || "")
+    .split("-")
+    .map((n) => parseInt(n, 10))
+    .filter((n) => !isNaN(n) && n > 0);
+  const sum = nums.reduce((a, b) => a + b, 0);
+  const layout = sum === 10 ? [1, ...nums] : [1, 4, 3, 3];
+
+  const posRank = (p) => {
+    const fp = Number(p.formationPlace || 0);
+    if (fp > 0) return fp;
+    const ab = String(p.position || "").toUpperCase();
+    if (/GK|G/.test(ab)) return 1;
+    if (/D|CB|LB|RB|WB/.test(ab)) return 3;
+    if (/M|CM|DM|AM/.test(ab)) return 6;
+    return 10;
+  };
+
+  const sorted = [...starters].sort((a, b) => posRank(a) - posRank(b));
+  const rows = [];
+  let cursor = 0;
+  for (const count of layout) {
+    rows.push(sorted.slice(cursor, cursor + count));
+    cursor += count;
+  }
+  if (cursor < sorted.length && rows.length) {
+    rows[rows.length - 1].push(...sorted.slice(cursor));
+  }
+  // معکوس می‌کنیم تا مهاجمان بالا و دروازه‌بان پایین زمین چمن باشد
+  return rows.reverse();
+}
+
+function buildLineupPitchPayloadFromEspn(summary, teamKey = "barca") {
   const rosters = Array.isArray(summary?.rosters) ? summary.rosters : [];
   const valid = rosters.filter((r) => Array.isArray(r.roster) && r.roster.some((p) => p.starter));
   if (!valid.length) return null;
 
-  const comp = summary?.header?.competitions?.[0];
-  const leagueRaw = summary?.header?.league?.name || "";
-  const lg = translateLeagueAndType(leagueRaw, summary?.header?.league?.slug || "");
-  const venue = summary?.gameInfo?.venue?.fullName || comp?.venue?.fullName || "";
+  const targetSide =
+    valid.find((r) => String(r.team?.id || "") === "83") ||
+    valid.find((r) => /barcelona/i.test(r.team?.displayName || "")) ||
+    valid[0];
+  const oppSide = valid.find((r) => r !== targetSide);
 
-  let out = `📋 <b>ترکیب رسمی مسابقه</b>\n`;
-  if (leagueRaw) out += `🏆 ${escapeHtml(lg.leagueFa)} (${lg.matchTypeShort})\n`;
-  else if (fallbackTitle) out += `⚽ ${escapeHtml(fallbackTitle)}\n`;
-  if (venue) out += `🏟️ ${escapeHtml(venue)}\n`;
-  out += `\n`;
+  const starters = targetSide.roster
+    .filter((p) => p.starter)
+    .slice(0, 11)
+    .map((p) => ({
+      name: p.athlete?.shortName || p.athlete?.displayName || "بازیکن",
+      jersey: p.jersey || "",
+      position: p.position?.abbreviation || "",
+      formationPlace: p.formationPlace || 0,
+    }));
 
-  for (const side of valid) {
-    const tName = translateTeamName(side.team?.displayName || side.team?.name || "");
-    const form = side.formation ? ` — سیستم: <code>${escapeHtml(side.formation)}</code>` : "";
-    const tag = side.homeAway === "home" ? "🏠" : "✈️";
-    out += `${tag} <b>${escapeHtml(tName)}</b>${form}\n`;
+  const subs = targetSide.roster
+    .filter((p) => !p.starter)
+    .slice(0, 9)
+    .map((p) => `${p.jersey ? `#${p.jersey} ` : ""}${p.athlete?.shortName || p.athlete?.displayName || ""}`)
+    .filter(Boolean);
 
-    const starters = side.roster.filter((p) => p.starter);
-    const subs = side.roster.filter((p) => !p.starter).slice(0, 7);
+  const lg = translateLeagueAndType(summary?.header?.league?.name || "", summary?.header?.league?.slug || "");
+  const oppName = oppSide ? translateTeamName(oppSide.team?.displayName || oppSide.team?.name) : "";
+  const oppStarters = oppSide
+    ? oppSide.roster
+        .filter((p) => p.starter)
+        .slice(0, 11)
+        .map((p) => `${p.jersey ? `#${p.jersey} ` : ""}${p.athlete?.shortName || p.athlete?.displayName || ""}`)
+    : [];
 
-    starters.forEach((p, idx) => {
-      const num = p.jersey ? `#${p.jersey} ` : "";
-      const pos = p.position?.abbreviation ? ` (${p.position.abbreviation})` : "";
-      const nm = p.athlete?.displayName || p.athlete?.shortName || "بازیکن";
-      out += `${idx + 1}. ${escapeHtml(num)}${escapeHtml(nm)}${escapeHtml(pos)}\n`;
-    });
-
-    if (subs.length) {
-      const subNames = subs.map((p) => p.athlete?.shortName || p.athlete?.displayName || "").filter(Boolean);
-      out += `🪑 <i>ذخیره‌ها: ${escapeHtml(subNames.join("، "))}</i>\n`;
-    }
-    out += `\n`;
-  }
-
-  return out.trim();
+  return {
+    payload: {
+      kind: "lineup",
+      teamKey,
+      teamName: translateTeamName(targetSide.team?.displayName || TEAMS[teamKey].nameFa),
+      oppName,
+      league: lg.leagueFa,
+      formation: targetSide.formation || "4-3-3",
+      rows: parseFormationRows(targetSide.formation, starters),
+      subs,
+    },
+    caption: oppStarters.length
+      ? `📋 ترکیب ${oppName}${oppSide?.formation ? ` (${oppSide.formation})` : ""}:\n${oppStarters.join("، ")}`
+      : `🏟️ ترکیب رسمی ${TEAMS[teamKey].nameFa} (${targetSide.formation || "4-3-3"})`,
+  };
 }
 
-// --- استخراج نتیجه زنده، گلزنان و آمار ---
-function formatLiveAndStatsMessage(summary) {
+// --- استخراج آمار و گلزنان بازی از ESPN برای پوستر شیشه‌ای ---
+function buildStatsPayloadFromEspn(summary, teamKey = "barca") {
   const comp = summary?.header?.competitions?.[0];
   if (!comp) return null;
   const homeObj = comp.competitors?.find((c) => c.homeAway === "home");
@@ -666,50 +1128,24 @@ function formatLiveAndStatsMessage(summary) {
 
   const homeFa = translateTeamName(homeObj.team?.displayName || homeObj.team?.name);
   const awayFa = translateTeamName(awayObj.team?.displayName || awayObj.team?.name);
-  const hScore = getCompetitorScore(homeObj) ?? "0";
-  const aScore = getCompetitorScore(awayObj) ?? "0";
   const st = parseMatchStatus(comp.status);
   const lg = translateLeagueAndType(summary?.header?.league?.name || "", summary?.header?.league?.slug || "");
-  const venue = summary?.gameInfo?.venue?.fullName || "";
 
-  let penLine = "";
-  if (homeObj.shootoutScore != null && awayObj.shootoutScore != null) {
-    penLine = `\n🎯 پنالتی‌ها: <b>${homeObj.shootoutScore} - ${awayObj.shootoutScore}</b>`;
-  }
-
-  let out = `⚡ <b>گزارش و آمار مسابقه</b>\n\n`;
-  out += `🏆 ${escapeHtml(lg.leagueFa)} | ${lg.matchTypeFa}\n`;
-  out += `📌 وضعیت: <b>${st.labelFa}</b>\n`;
-  if (venue) out += `🏟️ ورزشگاه: ${escapeHtml(venue)}\n`;
-  out += `\n⚽ <b>${escapeHtml(homeFa)}  ${escapeHtml(hScore)} - ${escapeHtml(aScore)}  ${escapeHtml(awayFa)}</b>${penLine}\n`;
-
-  // گلزنان و کارت‌های قرمز از keyEvents
   const keyEvents = Array.isArray(summary?.keyEvents) ? summary.keyEvents : [];
-  const goals = [];
-  const redCards = [];
-
+  const eventsList = [];
   for (const ke of keyEvents) {
     const typeTxt = `${ke.type?.text || ""} ${ke.type?.type || ""}`.toLowerCase();
     const min = ke.clock?.displayValue || "";
-    const player = ke.participants?.[0]?.athlete?.displayName || ke.shortText || "";
-    const teamFa = ke.team?.displayName ? translateTeamName(ke.team.displayName) : "";
-
+    const player = ke.participants?.[0]?.athlete?.shortName || ke.participants?.[0]?.athlete?.displayName || ke.shortText || "";
+    const tName = ke.team?.displayName ? translateTeamName(ke.team.displayName) : "";
     if (ke.scoringPlay || /goal/i.test(typeTxt)) {
-      const extra = ke.ownGoal ? " (گل‌به‌خودی)" : ke.penaltyKick || /penalty/i.test(typeTxt) ? " (پنالتی)" : "";
-      goals.push(`⚽ ${min ? `<code>${escapeHtml(min)}</code> ` : ""}<b>${escapeHtml(player)}</b>${extra}${teamFa ? ` — ${escapeHtml(teamFa)}` : ""}`);
+      const extra = ke.ownGoal ? " (OG)" : ke.penaltyKick || /penalty/i.test(typeTxt) ? " (P)" : "";
+      eventsList.push(`⚽ ${min} ${player}${extra}${tName ? ` (${tName})` : ""}`);
     } else if (ke.redCard || /red card/i.test(typeTxt)) {
-      redCards.push(`🟥 ${min ? `<code>${escapeHtml(min)}</code> ` : ""}<b>${escapeHtml(player)}</b>${teamFa ? ` — ${escapeHtml(teamFa)}` : ""}`);
+      eventsList.push(`🟥 ${min} ${player}${tName ? ` (${tName})` : ""}`);
     }
   }
 
-  if (goals.length) {
-    out += `\n🥅 <b>گلزنان:</b>\n${goals.join("\n")}\n`;
-  }
-  if (redCards.length) {
-    out += `\n🟥 <b>کارت‌های قرمز:</b>\n${redCards.join("\n")}\n`;
-  }
-
-  // آمار تیمی از boxscore
   const boxTeams = Array.isArray(summary?.boxscore?.teams) ? summary.boxscore.teams : [];
   const homeBox = boxTeams.find((b) => b.homeAway === "home") || boxTeams[0];
   const awayBox = boxTeams.find((b) => b.homeAway === "away") || boxTeams[1];
@@ -723,129 +1159,53 @@ function formatLiveAndStatsMessage(summary) {
     return null;
   };
 
+  const statSpec = [
+    { label: "مالکیت توپ", keys: ["possessionPct", "Possession"], suffix: "%" },
+    { label: "کل شوت‌ها", keys: ["totalShots", "Shots"], suffix: "" },
+    { label: "شوت در چارچوب", keys: ["shotsOnTarget", "On Target"], suffix: "" },
+    { label: "کرنرها", keys: ["wonCorners", "Corners"], suffix: "" },
+    { label: "خطاها", keys: ["foulsCommitted", "Fouls"], suffix: "" },
+  ];
+
+  const stats = [];
   if (homeBox && awayBox) {
-    const statRows = [
-      { title: "مالکیت توپ", keys: ["possessionPct", "Possession"], suffix: "%" },
-      { title: "کل شوت‌ها", keys: ["totalShots", "Shots"], suffix: "" },
-      { title: "شوت در چارچوب", keys: ["shotsOnTarget", "On Target"], suffix: "" },
-      { title: "کرنر", keys: ["wonCorners", "Corners"], suffix: "" },
-      { title: "خطا", keys: ["foulsCommitted", "Fouls"], suffix: "" },
-    ];
-    const lines = [];
-    for (const row of statRows) {
+    for (const row of statSpec) {
       const hv = getStat(homeBox, row.keys);
       const av = getStat(awayBox, row.keys);
       if (hv !== null && av !== null) {
-        const hs = row.suffix && !String(hv).includes(row.suffix) ? `${hv}${row.suffix}` : hv;
-        const as = row.suffix && !String(av).includes(row.suffix) ? `${av}${row.suffix}` : av;
-        lines.push(`• ${row.title}: <b>${escapeHtml(hs)}</b>  🆚  <b>${escapeHtml(as)}</b>`);
+        const hn = parseFloat(String(hv).replace(/[^0-9.]/g, "")) || 0;
+        const an = parseFloat(String(av).replace(/[^0-9.]/g, "")) || 0;
+        const total = hn + an || 1;
+        stats.push({
+          label: row.label,
+          homeVal: row.suffix && !String(hv).includes(row.suffix) ? `${hv}${row.suffix}` : String(hv),
+          awayVal: row.suffix && !String(av).includes(row.suffix) ? `${av}${row.suffix}` : String(av),
+          homePct: Math.max(8, Math.min(92, Math.round((hn / total) * 100))),
+        });
       }
-    }
-    if (lines.length) {
-      out += `\n📊 <b>آمار بازی (${escapeHtml(homeFa)} 🆚 ${escapeHtml(awayFa)}):</b>\n${lines.join("\n")}\n`;
     }
   }
 
-  return out.trim();
+  return {
+    kind: "stats",
+    teamKey,
+    league: lg.leagueFa,
+    statusLabel: st.labelFa,
+    home: homeFa,
+    away: awayFa,
+    homeLogo: getCompetitorLogo(homeObj),
+    awayLogo: getCompetitorLogo(awayObj),
+    homeScore: getCompetitorScore(homeObj) ?? "0",
+    awayScore: getCompetitorScore(awayObj) ?? "0",
+    events: eventsList.slice(0, 8),
+    stats,
+  };
 }
 
-// --- جدول رده‌بندی لالیگا + فرم ۵ بازی اخیر بارسلونا ---
-async function buildBarcaStandingsAndForm() {
-  let out = `🏆 <b>جدول لالیگا و فرم ۵ بازی اخیر بارسلونا</b>\n\n`;
-
-  try {
-    const res = await fetchWithTimeout("https://site.api.espn.com/apis/v2/sports/soccer/esp.1/standings");
-    if (res.ok) {
-      const data = await res.json();
-      const entries = data?.children?.[0]?.standings?.entries || data?.standings?.entries || [];
-      if (entries.length) {
-        const getVal = (entry, names) => {
-          for (const n of names) {
-            const s = entry.stats?.find((x) => x.name === n);
-            if (s !== undefined) return s.displayValue ?? s.value ?? "0";
-          }
-          return "0";
-        };
-
-        const sorted = [...entries].sort((a, b) => Number(getVal(a, ["rank"])) - Number(getVal(b, ["rank"])));
-        const top = sorted.slice(0, 6);
-        const barcaEntry = sorted.find((e) => String(e.team?.id) === "83");
-        const barcaInTop = top.some((e) => String(e.team?.id) === "83");
-
-        out += `📊 <b>بالای جدول لالیگا:</b>\n`;
-        const renderRow = (e) => {
-          const rank = getVal(e, ["rank"]);
-          const pts = getVal(e, ["points"]);
-          const gp = getVal(e, ["gamesPlayed"]);
-          const gd = getVal(e, ["pointDifferential", "goalDifferential"]);
-          const nameFa = translateTeamName(e.team?.displayName || e.team?.shortDisplayName);
-          const isBarca = String(e.team?.id) === "83";
-          const mark = isBarca ? "🔵🔴 " : "";
-          const line = `${rank}. ${mark}${escapeHtml(nameFa)} — <b>${escapeHtml(pts)} امتیاز</b> (${escapeHtml(gp)} بازی | تفاضل: ${escapeHtml(gd)})`;
-          return isBarca ? `<b>${line}</b>` : line;
-        };
-
-        out += top.map(renderRow).join("\n");
-        if (barcaEntry && !barcaInTop) {
-          out += `\n...\n${renderRow(barcaEntry)}`;
-        }
-        out += `\n\n`;
-      }
-    }
-  } catch {}
-
-  // فرم ۵ بازی اخیر بارسلونا
-  const { events } = await fetchEspnSchedule("83", false);
-  const finished = events.filter((e) => e.completed).sort((a, b) => b.ts - a.ts).slice(0, 5);
-  if (finished.length) {
-    const badges = [];
-    const lines = [];
-    for (const ev of finished) {
-      const hs = Number(ev.homeScore);
-      const as = Number(ev.awayScore);
-      const barcaGoals = ev.isTargetHome ? hs : as;
-      const oppGoals = ev.isTargetHome ? as : hs;
-      const oppName = ev.isTargetHome ? ev.away : ev.home;
-      const icon = barcaGoals > oppGoals ? "✅" : barcaGoals < oppGoals ? "❌" : "➖";
-      badges.push(icon);
-      lines.push(`${icon} بارسلونا <b>${ev.isTargetHome ? `${ev.homeScore}-${ev.awayScore}` : `${ev.awayScore}-${ev.homeScore}`}</b> ${escapeHtml(oppName)} <i>(${escapeHtml(ev.league)})</i>`);
-    }
-    out += `🔥 <b>فرم ۵ بازی اخیر (جدیدترین اول):</b> ${badges.join(" ")}\n`;
-    out += lines.join("\n");
-  } else {
-    out += `⚠️ اطلاعات فرم ۵ بازی اخیر در دسترس نیست.`;
-  }
-
-  return out.trim();
-}
-
-// --- ساخت HTML پوستر شیشه‌ای با لوگوی واقعی تیم‌ها ---
-function renderFootballPosterHtml(payload) {
-  const team = TEAMS[payload.teamKey] || TEAMS.barca;
-  const isResult = payload.mode === "result";
-  const topTitle = payload.statusBadge
-    ? payload.statusBadge
-    : isResult
-    ? "FULL TIME • نتیجه نهایی"
-    : "MATCHDAY • روز بازی";
-
-  const centerBlock = isResult
-    ? `<div class="score-box"><span>${escapeHtml(payload.homeScore)}</span><span class="dash">-</span><span>${escapeHtml(payload.awayScore)}</span></div>`
-    : `<div class="vs-box">VS</div>`;
-
-  const renderLogo = (url) =>
-    url
-      ? `<div class="logo-wrap"><img src="${escapeHtml(url)}" alt="" onerror="this.parentElement.style.display='none'"/></div>`
-      : "";
-
-  const typeBadge = payload.matchTypeShort
-    ? `<div class="type-pill">${escapeHtml(payload.matchTypeShort)}</div>`
-    : "";
-
-  const venueLine = payload.venue
-    ? `<div class="venue">🏟️ ${escapeHtml(payload.venue)}</div>`
-    : "";
-
+// ============================================================
+// سیستم طراحی پوسترهای شیشه‌ای (Glassmorphism Templates)
+// ============================================================
+function baseGlassShell(team, height, bodyHtml) {
   return `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -854,90 +1214,41 @@ function renderFootballPosterHtml(payload) {
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{
-  width:1080px;height:1080px;font-family:'Vazirmatn',sans-serif;
+  width:1080px;height:${height}px;font-family:'Vazirmatn',sans-serif;
   background:${team.bg};display:flex;align-items:center;justify-content:center;
-  padding:50px;color:#fff;overflow:hidden;position:relative;
+  padding:44px;color:#fff;overflow:hidden;position:relative;
 }
-.orb1{position:absolute;width:480px;height:480px;border-radius:50%;background:${team.accent};opacity:0.20;filter:blur(95px);top:-90px;right:-90px}
-.orb2{position:absolute;width:440px;height:440px;border-radius:50%;background:#38bdf8;opacity:0.15;filter:blur(95px);bottom:-90px;left:-90px}
+.orb1{position:absolute;width:520px;height:520px;border-radius:50%;background:${team.accent};opacity:0.18;filter:blur(100px);top:-110px;right:-100px}
+.orb2{position:absolute;width:480px;height:480px;border-radius:50%;background:#38bdf8;opacity:0.14;filter:blur(100px);bottom:-110px;left:-100px}
 .card{
   position:relative;z-index:2;width:100%;height:100%;
-  background:rgba(255,255,255,0.10);backdrop-filter:blur(28px);
-  border:2px solid rgba(255,255,255,0.24);border-radius:44px;
-  padding:48px 52px;display:flex;flex-direction:column;justify-content:space-between;
+  background:rgba(255,255,255,0.09);backdrop-filter:blur(28px);
+  border:2px solid rgba(255,255,255,0.22);border-radius:42px;
+  padding:42px 44px;display:flex;flex-direction:column;justify-content:space-between;
   box-shadow:0 30px 80px rgba(0,0,0,0.52);
 }
-.top{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:14px}
 .pill{
-  background:rgba(255,255,255,0.18);border:1px solid rgba(255,255,255,0.32);
-  padding:12px 26px;border-radius:999px;font-size:24px;font-weight:900;
+  background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.3);
+  padding:10px 24px;border-radius:999px;font-size:23px;font-weight:900;
 }
-.league-box{text-align:left;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.league{font-size:26px;font-weight:900;color:#fff}
-.type-pill{
-  background:rgba(15,23,42,0.45);border:1px solid rgba(255,255,255,0.25);
-  padding:5px 16px;border-radius:999px;font-size:19px;font-weight:700;color:${team.accent};
-}
-.mid{text-align:center;display:flex;flex-direction:column;gap:28px;align-items:center;justify-content:center;flex:1}
-.teams{display:flex;align-items:center;justify-content:space-between;width:100%;gap:22px}
-.team-col{
-  flex:1;background:rgba(15,23,42,0.45);border:1.5px solid rgba(255,255,255,0.2);
-  padding:28px 18px;border-radius:30px;display:flex;flex-direction:column;align-items:center;gap:18px;
-}
-.logo-wrap{
-  width:140px;height:140px;border-radius:50%;
-  background:rgba(255,255,255,0.12);border:1.5px solid rgba(255,255,255,0.24);
-  display:flex;align-items:center;justify-content:center;padding:18px;
-}
-.logo-wrap img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 6px 14px rgba(0,0,0,0.4))}
-.team-name{font-size:36px;font-weight:900;line-height:1.35;text-align:center}
-.score-box{
-  display:flex;align-items:center;gap:16px;font-size:88px;font-weight:900;
-  color:${team.accent};text-shadow:0 8px 30px rgba(0,0,0,0.45);padding:0 8px;
-}
-.dash{font-size:56px;color:rgba(255,255,255,0.7)}
-.vs-box{
-  font-size:58px;font-weight:900;color:${team.accent};
-  background:rgba(255,255,255,0.12);padding:16px 30px;border-radius:24px;
-  border:1.5px solid rgba(255,255,255,0.25);
-}
-.meta{
-  background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);
-  padding:18px 34px;border-radius:22px;font-size:28px;font-weight:700;
-}
-.venue{font-size:23px;font-weight:700;color:rgba(255,255,255,0.85)}
+.title-lg{font-size:34px;font-weight:900;line-height:1.3}
+.sub-lg{font-size:21px;font-weight:700;color:rgba(255,255,255,0.78);margin-top:4px}
 .footer{
-  padding-top:22px;border-top:1px solid rgba(255,255,255,0.2);
+  padding-top:18px;border-top:1px solid rgba(255,255,255,0.2);
   display:flex;justify-content:space-between;align-items:center;
-  font-size:25px;font-weight:700;color:rgba(255,255,255,0.88);
+  font-size:23px;font-weight:700;color:rgba(255,255,255,0.88);
+}
+.glass-box{
+  background:rgba(15,23,42,0.42);border:1.5px solid rgba(255,255,255,0.18);
+  border-radius:26px;padding:22px 26px;
 }
 </style>
 </head>
 <body>
   <div class="orb1"></div><div class="orb2"></div>
   <div class="card">
-    <div class="top">
-      <div class="pill">${escapeHtml(topTitle)}</div>
-      <div class="league-box">
-        <div class="league">${escapeHtml(payload.league || "فوتبال")}</div>
-        ${typeBadge}
-      </div>
-    </div>
-    <div class="mid">
-      <div class="teams">
-        <div class="team-col">
-          ${renderLogo(payload.homeLogo)}
-          <div class="team-name">${escapeHtml(payload.home)}</div>
-        </div>
-        ${centerBlock}
-        <div class="team-col">
-          ${renderLogo(payload.awayLogo)}
-          <div class="team-name">${escapeHtml(payload.away)}</div>
-        </div>
-      </div>
-      <div class="meta">${escapeHtml(payload.meta || "")}</div>
-      ${venueLine}
-    </div>
+    ${bodyHtml}
     <div class="footer">
       <span>${team.emoji} ${escapeHtml(team.nameFa)}</span>
       <span dir="ltr">${escapeHtml(team.badge)}</span>
@@ -945,6 +1256,369 @@ body{
   </div>
 </body>
 </html>`;
+}
+
+function renderMatchPoster(payload, team) {
+  const isResult = payload.mode === "result";
+  const topTitle = payload.statusBadge
+    ? payload.statusBadge
+    : isResult
+    ? "FULL TIME • نتیجه نهایی"
+    : "MATCHDAY • روز بازی";
+  const centerBlock = isResult
+    ? `<div style="display:flex;align-items:center;gap:16px;font-size:88px;font-weight:900;color:${team.accent};text-shadow:0 8px 30px rgba(0,0,0,0.45)"><span>${escapeHtml(payload.homeScore)}</span><span style="font-size:54px;color:rgba(255,255,255,0.7)">-</span><span>${escapeHtml(payload.awayScore)}</span></div>`
+    : `<div style="font-size:58px;font-weight:900;color:${team.accent};background:rgba(255,255,255,0.12);padding:16px 30px;border-radius:24px;border:1.5px solid rgba(255,255,255,0.25)">VS</div>`;
+
+  const logoHtml = (url) =>
+    url
+      ? `<div style="width:136px;height:136px;border-radius:50%;background:rgba(255,255,255,0.12);border:1.5px solid rgba(255,255,255,0.24);display:flex;align-items:center;justify-content:center;padding:16px"><img src="${escapeHtml(url)}" style="max-width:100%;max-height:100%;object-fit:contain" onerror="this.parentElement.style.display='none'"/></div>`
+      : "";
+
+  const body = `
+    <div class="top">
+      <div class="pill">${escapeHtml(topTitle)}</div>
+      <div style="text-align:left;display:flex;flex-direction:column;align-items:flex-end;gap:8px">
+        <div style="font-size:26px;font-weight:900">${escapeHtml(payload.league || "فوتبال")}</div>
+        ${payload.matchTypeShort ? `<div style="background:rgba(15,23,42,0.45);border:1px solid rgba(255,255,255,0.25);padding:4px 16px;border-radius:999px;font-size:19px;font-weight:700;color:${team.accent}">${escapeHtml(payload.matchTypeShort)}</div>` : ""}
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:28px">
+      <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:22px">
+        <div class="glass-box" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:16px;padding:28px 18px">
+          ${logoHtml(payload.homeLogo)}
+          <div style="font-size:35px;font-weight:900;text-align:center;line-height:1.35">${escapeHtml(payload.home)}</div>
+        </div>
+        ${centerBlock}
+        <div class="glass-box" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:16px;padding:28px 18px">
+          ${logoHtml(payload.awayLogo)}
+          <div style="font-size:35px;font-weight:900;text-align:center;line-height:1.35">${escapeHtml(payload.away)}</div>
+        </div>
+      </div>
+      <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);padding:18px 34px;border-radius:22px;font-size:28px;font-weight:700">${escapeHtml(payload.meta || "")}</div>
+      ${payload.venue ? `<div style="font-size:23px;font-weight:700;color:rgba(255,255,255,0.85)">🏟️ ${escapeHtml(payload.venue)}</div>` : ""}
+    </div>`;
+  return baseGlassShell(team, 1080, body);
+}
+
+function renderStandingsPoster(payload, team) {
+  const rowsHtml = (payload.rows || [])
+    .map((r) => {
+      const rowBg = r.highlight
+        ? `background:${team.highlight};border:1.5px solid ${team.accent};`
+        : `background:rgba(15,23,42,0.38);border:1px solid rgba(255,255,255,0.12);`;
+      const logoImg = r.logo
+        ? `<img src="${escapeHtml(r.logo)}" style="width:36px;height:36px;object-fit:contain" onerror="this.style.display='none'"/>`
+        : `<span style="width:14px;height:14px;border-radius:50%;background:${r.highlight ? team.accent : "rgba(255,255,255,0.35)"};display:inline-block"></span>`;
+      return `
+      <div style="display:grid;grid-template-columns:64px 1fr 84px 96px 104px;align-items:center;padding:13px 18px;border-radius:18px;${rowBg}">
+        <div style="font-size:24px;font-weight:900;color:${r.highlight ? team.accent : "#fff"};text-align:center">${escapeHtml(r.rank)}</div>
+        <div style="display:flex;align-items:center;gap:14px;font-size:24px;font-weight:${r.highlight ? "900" : "700"};overflow:hidden;white-space:nowrap">
+          ${logoImg}<span>${escapeHtml(r.name)}</span>
+        </div>
+        <div style="font-size:22px;font-weight:700;text-align:center;color:rgba(255,255,255,0.82)">${escapeHtml(r.played)}</div>
+        <div dir="ltr" style="font-size:22px;font-weight:700;text-align:center;color:rgba(255,255,255,0.88)">${escapeHtml(r.gd)}</div>
+        <div style="font-size:26px;font-weight:900;text-align:center;color:${team.accent}">${escapeHtml(r.pts)}</div>
+      </div>`;
+    })
+    .join("");
+
+  const formHtml = (payload.form || [])
+    .map((f) => {
+      const c = f.res === "W" ? "#22c55e" : f.res === "L" ? "#ef4444" : "#94a3b8";
+      const lbl = f.res === "W" ? "برد" : f.res === "L" ? "باخت" : "مساوی";
+      return `
+      <div style="flex:1;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.18);border-radius:18px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:6px">
+        <div style="background:${c};color:#0f172a;font-size:18px;font-weight:900;padding:3px 14px;border-radius:999px">${lbl}</div>
+        <div style="font-size:22px;font-weight:900" dir="ltr">${escapeHtml(f.score)}</div>
+        <div style="font-size:17px;font-weight:700;color:rgba(255,255,255,0.82);text-align:center;white-space:nowrap;overflow:hidden;max-width:150px">${escapeHtml(f.opp)}</div>
+      </div>`;
+    })
+    .join("");
+
+  const body = `
+    <div class="top">
+      <div>
+        <div class="title-lg">🏆 ${escapeHtml(payload.title)}</div>
+        <div class="sub-lg">${escapeHtml(payload.subtitle || "")}</div>
+      </div>
+      <div class="pill">STANDINGS</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;margin:18px 0">
+      <div style="display:grid;grid-template-columns:64px 1fr 84px 96px 104px;padding:8px 18px;font-size:20px;font-weight:900;color:rgba(255,255,255,0.72)">
+        <div style="text-align:center">رتبه</div>
+        <div>باشگاه</div>
+        <div style="text-align:center">بازی</div>
+        <div style="text-align:center">تفاضل</div>
+        <div style="text-align:center">امتیاز</div>
+      </div>
+      ${rowsHtml}
+    </div>
+    ${
+      formHtml
+        ? `<div class="glass-box" style="padding:18px 20px">
+            <div style="font-size:21px;font-weight:900;margin-bottom:12px;color:${team.accent}">🔥 فرم ۵ بازی اخیر ${escapeHtml(team.nameFa)}</div>
+            <div style="display:flex;gap:12px">${formHtml}</div>
+          </div>`
+        : ""
+    }`;
+  return baseGlassShell(team, 1350, body);
+}
+
+function renderLineupPitchPoster(payload, team) {
+  const rowsHtml = (payload.rows || [])
+    .map((row) => {
+      const players = row
+        .map(
+          (p) => `
+          <div style="display:flex;flex-direction:column;align-items:center;gap:8px;width:185px">
+            <div style="width:74px;height:74px;border-radius:50%;background:rgba(15,23,42,0.78);border:3px solid ${team.accent};display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;color:#fff;box-shadow:0 8px 22px rgba(0,0,0,0.45)">
+              ${escapeHtml(p.jersey || "•")}
+            </div>
+            <div style="background:rgba(15,23,42,0.76);border:1px solid rgba(255,255,255,0.22);padding:5px 12px;border-radius:12px;font-size:19px;font-weight:900;text-align:center;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              ${escapeHtml(p.name)}
+            </div>
+          </div>`
+        )
+        .join("");
+      return `<div style="display:flex;justify-content:space-around;align-items:center;width:100%">${players}</div>`;
+    })
+    .join("");
+
+  const subsText = (payload.subs || []).length
+    ? `<div class="glass-box" style="padding:16px 22px;font-size:20px;line-height:1.6">
+         <span style="color:${team.accent};font-weight:900">🪑 نیمکت‌نشین‌ها: </span>
+         <span>${escapeHtml(payload.subs.join("  •  "))}</span>
+       </div>`
+    : "";
+
+  const body = `
+    <div class="top">
+      <div>
+        <div class="title-lg">🏟️ ترکیب رسمی ${escapeHtml(payload.teamName)}</div>
+        <div class="sub-lg">${payload.oppName ? `مقابل ${escapeHtml(payload.oppName)} • ` : ""}${escapeHtml(payload.league || "")}</div>
+      </div>
+      <div class="pill" dir="ltr" style="color:${team.accent};font-size:28px">${escapeHtml(payload.formation || "4-3-3")}</div>
+    </div>
+    <div style="position:relative;flex:1;margin:20px 0;border-radius:32px;background:linear-gradient(180deg, rgba(16,185,129,0.26) 0%, rgba(5,150,105,0.18) 50%, rgba(16,185,129,0.28) 100%);border:2.5px solid rgba(255,255,255,0.34);overflow:hidden;display:flex;flex-direction:column;justify-content:space-around;padding:34px 20px">
+      <div style="position:absolute;top:50%;left:0;right:0;height:2px;background:rgba(255,255,255,0.28)"></div>
+      <div style="position:absolute;top:50%;left:50%;width:190px;height:190px;border-radius:50%;border:2px solid rgba(255,255,255,0.28);transform:translate(-50%,-50%)"></div>
+      <div style="position:absolute;top:0;left:50%;width:380px;height:130px;border:2px solid rgba(255,255,255,0.25);border-top:none;transform:translateX(-50%)"></div>
+      <div style="position:absolute;bottom:0;left:50%;width:380px;height:130px;border:2px solid rgba(255,255,255,0.25);border-bottom:none;transform:translateX(-50%)"></div>
+      <div style="position:relative;z-index:2;height:100%;display:flex;flex-direction:column;justify-content:space-between">
+        ${rowsHtml}
+      </div>
+    </div>
+    ${subsText}`;
+  return baseGlassShell(team, 1350, body);
+}
+
+function renderStatsPoster(payload, team) {
+  const logoHtml = (url) =>
+    url
+      ? `<img src="${escapeHtml(url)}" style="width:92px;height:92px;object-fit:contain" onerror="this.style.display='none'"/>`
+      : "";
+
+  const eventsHtml = (payload.events || []).length
+    ? `<div class="glass-box" style="padding:18px 24px">
+         <div style="font-size:21px;font-weight:900;color:${team.accent};margin-bottom:10px">🥅 گلزنان و اتفاقات مهم</div>
+         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;font-size:21px;font-weight:700">
+           ${payload.events.map((e) => `<div>${escapeHtml(e)}</div>`).join("")}
+         </div>
+       </div>`
+    : "";
+
+  const barsHtml = (payload.stats || []).length
+    ? (payload.stats || [])
+        .map(
+          (s) => `
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:23px;font-weight:900">
+              <span style="color:${team.accent}">${escapeHtml(s.homeVal)}</span>
+              <span style="font-size:21px;color:rgba(255,255,255,0.88)">${escapeHtml(s.label)}</span>
+              <span style="color:#38bdf8">${escapeHtml(s.awayVal)}</span>
+            </div>
+            <div style="width:100%;height:18px;border-radius:999px;background:rgba(255,255,255,0.12);overflow:hidden;display:flex">
+              <div style="width:${s.homePct}%;background:${team.accent};height:100%"></div>
+              <div style="flex:1;background:#38bdf8;height:100%"></div>
+            </div>
+          </div>`
+        )
+        .join("")
+    : `<div style="text-align:center;font-size:24px;color:rgba(255,255,255,0.75);padding:40px 0">آمار جزئی این مسابقه هنوز ثبت نشده است.</div>`;
+
+  const body = `
+    <div class="top">
+      <div class="pill">${escapeHtml(payload.statusLabel || "آمار مسابقه")}</div>
+      <div style="font-size:24px;font-weight:900">${escapeHtml(payload.league || "")}</div>
+    </div>
+    <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;padding:24px 28px;margin-top:16px">
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px">
+        ${logoHtml(payload.homeLogo)}
+        <div style="font-size:28px;font-weight:900;text-align:center">${escapeHtml(payload.home)}</div>
+      </div>
+      <div style="font-size:74px;font-weight:900;color:${team.accent};padding:0 20px" dir="ltr">${escapeHtml(payload.homeScore)} - ${escapeHtml(payload.awayScore)}</div>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px">
+        ${logoHtml(payload.awayLogo)}
+        <div style="font-size:28px;font-weight:900;text-align:center">${escapeHtml(payload.away)}</div>
+      </div>
+    </div>
+    ${eventsHtml}
+    <div class="glass-box" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:24px;margin:16px 0">
+      ${barsHtml}
+    </div>`;
+  return baseGlassShell(team, 1350, body);
+}
+
+function renderSchedulePoster(payload, team) {
+  const rows = (payload.items || [])
+    .map((it) => {
+      const logo = it.oppLogo
+        ? `<img src="${escapeHtml(it.oppLogo)}" style="width:66px;height:66px;object-fit:contain" onerror="this.style.display='none'"/>`
+        : `<div style="width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:center;font-size:28px">⚽</div>`;
+      const haBadge = it.isHome ? "🏠 میزبان" : "✈️ مهمان";
+      return `
+      <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 26px">
+        <div style="display:flex;align-items:center;gap:18px;flex:1">
+          ${logo}
+          <div>
+            <div style="font-size:30px;font-weight:900">${escapeHtml(it.opp)}</div>
+            <div style="font-size:20px;font-weight:700;color:rgba(255,255,255,0.78);margin-top:4px">
+              ${haBadge} • 🏆 ${escapeHtml(it.league)} (${escapeHtml(it.matchTypeShort || "رسمی")})
+            </div>
+            ${it.statusLabel ? `<div style="font-size:19px;color:${team.accent};font-weight:900;margin-top:4px">${escapeHtml(it.statusLabel)}</div>` : ""}
+          </div>
+        </div>
+        <div style="text-align:left;background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.2);padding:12px 20px;border-radius:18px;min-width:215px">
+          <div style="font-size:21px;font-weight:900;color:${team.accent}">${escapeHtml(it.dateFa)}</div>
+          <div style="font-size:23px;font-weight:900;margin-top:4px">⏰ ${escapeHtml(it.timeFa)}</div>
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  const body = `
+    <div class="top">
+      <div>
+        <div class="title-lg">🗓️ ${escapeHtml(payload.title)}</div>
+        <div class="sub-lg">ساعت‌ها به وقت رسمی ایران</div>
+      </div>
+      <div class="pill">FIXTURES</div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:18px;margin:18px 0">
+      ${rows}
+    </div>`;
+  return baseGlassShell(team, 1350, body);
+}
+
+function renderH2HPoster(payload, team) {
+  const logoHtml = (url) =>
+    url
+      ? `<img src="${escapeHtml(url)}" style="width:86px;height:86px;object-fit:contain" onerror="this.style.display='none'"/>`
+      : "";
+
+  const rows = (payload.meetings || [])
+    .map(
+      (m) => `
+      <div class="glass-box" style="display:flex;align-items:center;justify-content:space-between;padding:20px 24px">
+        <div style="flex:1;font-size:25px;font-weight:900;text-align:right">${escapeHtml(m.home)}</div>
+        <div style="display:flex;flex-direction:column;align-items:center;min-width:220px">
+          <div dir="ltr" style="font-size:34px;font-weight:900;color:${team.accent}">${escapeHtml(m.score)}</div>
+          <div style="font-size:17px;color:rgba(255,255,255,0.75)">${escapeHtml(m.league)}${m.dateFa ? ` • ${escapeHtml(m.dateFa)}` : ""}</div>
+        </div>
+        <div style="flex:1;font-size:25px;font-weight:900;text-align:left">${escapeHtml(m.away)}</div>
+      </div>`
+    )
+    .join("");
+
+  const body = `
+    <div class="top">
+      <div>
+        <div class="title-lg">⚔️ تقابل‌های رو در رو (H2H)</div>
+        <div class="sub-lg">آمار ۵ بازی اخیر ${escapeHtml(payload.home)} و ${escapeHtml(payload.away)}</div>
+      </div>
+      <div class="pill">HEAD TO HEAD</div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin:20px 0">
+      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;gap:10px;border-color:${team.accent}">
+        ${logoHtml(payload.homeLogo)}
+        <div style="font-size:58px;font-weight:900;color:${team.accent}">${escapeHtml(payload.homeWins)}</div>
+        <div style="font-size:21px;font-weight:900;text-align:center">برد ${escapeHtml(payload.home)}</div>
+      </div>
+      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px">
+        <div style="font-size:58px;font-weight:900;color:#cbd5e1">${escapeHtml(payload.draws)}</div>
+        <div style="font-size:22px;font-weight:900">مساوی</div>
+      </div>
+      <div class="glass-box" style="display:flex;flex-direction:column;align-items:center;gap:10px;border-color:#38bdf8">
+        ${logoHtml(payload.awayLogo)}
+        <div style="font-size:58px;font-weight:900;color:#38bdf8">${escapeHtml(payload.awayWins)}</div>
+        <div style="font-size:21px;font-weight:900;text-align:center">برد ${escapeHtml(payload.away)}</div>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px">
+      ${rows}
+    </div>`;
+  return baseGlassShell(team, 1350, body);
+}
+
+function renderScorersPoster(payload, team) {
+  const renderList = (items, unitColor, unitLabel) =>
+    (items || [])
+      .map(
+        (x, i) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);padding:13px 20px;border-radius:18px">
+          <div style="display:flex;align-items:center;gap:16px">
+            <div style="width:40px;height:40px;border-radius:12px;background:rgba(15,23,42,0.6);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:${unitColor}">${i + 1}</div>
+            <div>
+              <div style="font-size:24px;font-weight:900">${escapeHtml(x.name)}</div>
+              <div style="font-size:18px;color:rgba(255,255,255,0.75)">${escapeHtml(x.team)}</div>
+            </div>
+          </div>
+          <div style="background:rgba(15,23,42,0.55);border:1.5px solid ${unitColor};padding:6px 20px;border-radius:14px;font-size:24px;font-weight:900;color:${unitColor}">
+            ${escapeHtml(x.count)} ${unitLabel}
+          </div>
+        </div>`
+      )
+      .join("");
+
+  const body = `
+    <div class="top">
+      <div>
+        <div class="title-lg">👟 ${escapeHtml(payload.title)}</div>
+        <div class="sub-lg">آمار به‌روز فصل جاری</div>
+      </div>
+      <div class="pill">TOP LEADERS</div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:20px;margin:16px 0">
+      <div class="glass-box" style="display:flex;flex-direction:column;gap:10px">
+        <div style="font-size:24px;font-weight:900;color:${team.accent};margin-bottom:4px">⚽ برترین گلزنان</div>
+        ${renderList(payload.goals, team.accent, "گل")}
+      </div>
+      <div class="glass-box" style="display:flex;flex-direction:column;gap:10px">
+        <div style="font-size:24px;font-weight:900;color:#38bdf8;margin-bottom:4px">🎯 برترین پاسورها</div>
+        ${renderList(payload.assists, "#38bdf8", "پاس")}
+      </div>
+    </div>`;
+  return baseGlassShell(team, 1350, body);
+}
+
+function renderPosterHtml(payload) {
+  const team = TEAMS[payload.teamKey] || TEAMS.barca;
+  switch (payload.kind) {
+    case "standings":
+      return renderStandingsPoster(payload, team);
+    case "lineup":
+      return renderLineupPitchPoster(payload, team);
+    case "stats":
+      return renderStatsPoster(payload, team);
+    case "schedule":
+      return renderSchedulePoster(payload, team);
+    case "h2h":
+      return renderH2HPoster(payload, team);
+    case "scorers":
+      return renderScorersPoster(payload, team);
+    default:
+      return renderMatchPoster(payload, team);
+  }
 }
 
 async function buildSignedPosterUrl(env, cfg, baseUrl, payload) {
@@ -960,15 +1634,15 @@ async function buildSignedPosterUrl(env, cfg, baseUrl, payload) {
   return `${baseUrl}?poster=1&d=${d}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
 }
 
-async function sendPosterPhoto(cfg, chatId, posterUrl, caption) {
+async function sendPosterPhoto(cfg, chatId, posterUrl, caption, height = 1080, replyMarkup = null) {
   const renderers = [
-    `https://image.thum.io/get/width/1080/crop/1080/wait/3/noanimate/${posterUrl}`,
-    `https://image.thum.io/get/width/1080/crop/1080/noanimate/${posterUrl}`,
-    `https://s0.wp.com/mshots/v1/${encodeURIComponent(posterUrl)}?w=1080&h=1080`,
+    `https://image.thum.io/get/width/1080/crop/${height}/wait/3/noanimate/${posterUrl}`,
+    `https://image.thum.io/get/width/1080/crop/${height}/noanimate/${posterUrl}`,
+    `https://s0.wp.com/mshots/v1/${encodeURIComponent(posterUrl)}?w=1080&h=${height}`,
   ];
   for (const shotUrl of renderers) {
     try {
-      const imgRes = await fetchWithTimeout(shotUrl, 14000, "image/*,*/*;q=0.8");
+      const imgRes = await fetchWithTimeout(shotUrl, 16000, "image/*,*/*;q=0.8");
       const ct = imgRes.headers.get("content-type") || "";
       if (imgRes.ok && ct.startsWith("image/")) {
         const ab = await imgRes.arrayBuffer();
@@ -976,7 +1650,8 @@ async function sendPosterPhoto(cfg, chatId, posterUrl, caption) {
           const form = new FormData();
           form.append("chat_id", String(chatId));
           if (caption) form.append("caption", caption.slice(0, 1020));
-          form.append("photo", new Blob([ab], { type: ct }), "match-poster.png");
+          if (replyMarkup) form.append("reply_markup", JSON.stringify(replyMarkup));
+          form.append("photo", new Blob([ab], { type: ct }), "poster.png");
           const res = await fetch(`${cfg.TELEGRAM_API}/sendPhoto`, { method: "POST", body: form });
           const data = await res.json();
           if (data.ok) return true;
@@ -985,6 +1660,19 @@ async function sendPosterPhoto(cfg, chatId, posterUrl, caption) {
     } catch {}
   }
   return false;
+}
+
+async function renderAndSendPoster(env, cfg, chatId, baseUrl, payload, caption, height = 1350, replyMarkup = null) {
+  const waitMsg = await tg(cfg, "sendMessage", { chat_id: chatId, text: "🖼️ در حال طراحی پوستر شیشه‌ای..." });
+  const posterUrl = await buildSignedPosterUrl(env, cfg, baseUrl, payload);
+  const ok = await sendPosterPhoto(cfg, chatId, posterUrl, caption, height, replyMarkup);
+  if (waitMsg?.result?.message_id) {
+    await tg(cfg, "deleteMessage", { chat_id: chatId, message_id: waitMsg.result.message_id });
+  }
+  if (!ok) {
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغه، چند ثانیه دیگه دوباره بزن." });
+  }
+  return ok;
 }
 
 async function getReminderEnabled(env) {
@@ -996,7 +1684,7 @@ async function getReminderEnabled(env) {
 async function buildPanel(env) {
   const rem = await getReminderEnabled(env);
   return {
-    text: "⚽ <b>پنل حرفه‌ای بارسلونا و پرسپولیس</b>\n\nیکی از گزینه‌های زیر رو انتخاب کن یا برای ساخت پوستر دستی، نتیجه رو بفرست:",
+    text: "⚽ <b>پنل شیشه‌ای بارسلونا و پرسپولیس</b>\n\nیکی از گزینه‌های زیر رو انتخاب کن یا برای ساخت پوستر دستی، نتیجه رو بفرست:",
     reply_markup: {
       inline_keyboard: [
         [
@@ -1008,7 +1696,16 @@ async function buildPanel(env) {
           { text: "📊 آخرین بازی پرسپولیس", callback_data: "ev:persepolis:last" },
         ],
         [
-          { text: "🏆 جدول لالیگا و فرم بارسا", callback_data: "st:barca" },
+          { text: "🗓️ ۵ بازی آینده بارسا", callback_data: "sch:barca" },
+          { text: "🗓️ ۵ بازی آینده پرسپولیس", callback_data: "sch:persepolis" },
+        ],
+        [
+          { text: "🏆 جدول لالیگا (شیشه‌ای)", callback_data: "st:barca" },
+          { text: "🏆 جدول لیگ برتر (شیشه‌ای)", callback_data: "st:persepolis" },
+        ],
+        [
+          { text: "👟 گلزنان و پاس‌گل لالیگا", callback_data: "sc:barca" },
+          { text: "👟 گلزنان لیگ برتر", callback_data: "sc:persepolis" },
         ],
         [
           { text: "🖼️ راهنمای پوستر دستی", callback_data: "help:poster" },
@@ -1019,7 +1716,17 @@ async function buildPanel(env) {
   };
 }
 
-function buildPayloadFromEvent(teamKey, type, ev, dt) {
+function resolveEventDates(ev) {
+  const dt = formatIranDateFromIso(ev.isoDate);
+  return {
+    dateFa: dt.dateFa !== "نامشخص" ? dt.dateFa : ev.dateFaOverride || "نامشخص",
+    timeFa: dt.timeFa !== "نامشخص" ? dt.timeFa : ev.timeFaOverride || "نامشخص",
+    ts: dt.ts || ev.ts || 0,
+    tehranDay: dt.tehranDay || "",
+  };
+}
+
+function buildMatchPosterPayload(teamKey, type, ev, dt) {
   const isResult = (type === "last" || ev.completed || ev.status?.isLive) && ev.homeScore !== null && ev.awayScore !== null;
   let statusBadge = "";
   if (ev.status?.isDelayed) statusBadge = ev.status.labelFa;
@@ -1028,6 +1735,7 @@ function buildPayloadFromEvent(teamKey, type, ev, dt) {
   else if (ev.status?.code === "FINAL_AET") statusBadge = "نتیجه نهایی • وقت اضافه";
 
   return {
+    kind: "match",
     teamKey,
     mode: isResult ? "result" : "matchday",
     home: ev.home,
@@ -1042,27 +1750,28 @@ function buildPayloadFromEvent(teamKey, type, ev, dt) {
     statusBadge,
     meta: isResult
       ? `📅 ${dt.dateFa}`
-      : `📅 ${dt.dateFa} | ⏰ ساعت ${dt.timeFa} به وقت ایران`,
+      : `📅 ${dt.dateFa}${dt.timeFa && dt.timeFa !== "نامشخص" ? ` | ⏰ ساعت ${dt.timeFa} به وقت ایران` : ""}`,
   };
 }
 
-async function sendMatchCard(env, cfg, chatId, teamKey, type) {
+async function sendMatchCard(env, cfg, chatId, teamKey, type, forceRefresh = false) {
   const team = TEAMS[teamKey];
-  const { event: ev, err } = await fetchTeamEvent(teamKey, type);
+  const { event: ev, err } = await fetchTeamEvent(env, teamKey, type, forceRefresh);
   if (!ev) {
     await tg(cfg, "sendMessage", {
       chat_id: chatId,
-      text: `⚠️ الان اطلاعات بازی ${type === "next" ? "بعدی" : "قبلی"} ${team.nameFa} پیدا نشد.\n🔎 جزئیات: <code>${escapeHtml(err || "نامشخص")}</code>\n\nمی‌تونی دستی این‌طوری بفرستی تا پوسترش ساخته بشه:\n<code>بارسلونا 3 - 1 رئال مادرید | لالیگا</code>`,
+      text: `⚠️ الان اطلاعات بازی ${type === "next" ? "بعدی" : "قبلی"} ${team.nameFa} پیدا نشد.\n🔎 جزئیات: <code>${escapeHtml(err || "نامشخص")}</code>\n\nمی‌تونی دستی این‌طوری بفرستی تا پوسترش ساخته بشه:\n<code>پرسپولیس 2 - 0 استقلال | لیگ برتر</code>`,
       parse_mode: "HTML",
     });
     return;
   }
 
-  const dt = formatIranDateFromIso(ev.isoDate);
-  const payload = buildPayloadFromEvent(teamKey, type, ev, dt);
+  const dt = resolveEventDates(ev);
+  const payload = buildMatchPosterPayload(teamKey, type, ev, dt);
 
   if (env.BOT_KV) {
     await env.BOT_KV.put(`last_payload:${teamKey}:${type}`, JSON.stringify(payload), { expirationTtl: 7200 });
+    await env.BOT_KV.put(`last_event:${teamKey}:${type}`, JSON.stringify(ev), { expirationTtl: 7200 });
   }
 
   const isResult = payload.mode === "result";
@@ -1070,6 +1779,8 @@ async function sendMatchCard(env, cfg, chatId, teamKey, type) {
   const countdown = !isResult && !ev.status?.isLive && !ev.status?.isDelayed ? formatCountdownFa(dt.ts) : "";
   const penLine =
     ev.homePen != null && ev.awayPen != null ? `\n🎯 ضربات پنالتی: <b>${ev.homePen} - ${ev.awayPen}</b>` : "";
+  const scorersLine =
+    Array.isArray(ev.scorers) && ev.scorers.length ? `\n🥅 گلزنان: ${escapeHtml(ev.scorers.join("، "))}` : "";
 
   let text = isResult
     ? `${team.emoji} <b>${ev.status?.isLive ? "نتیجه زنده" : "نتیجه آخرین بازی"} ${team.nameFa}</b>\n\n`
@@ -1078,20 +1789,31 @@ async function sendMatchCard(env, cfg, chatId, teamKey, type) {
   text += `🏆 ${escapeHtml(ev.league)} | ${ev.matchTypeFa}\n`;
   text += `📌 وضعیت: <b>${ev.status?.labelFa || "برنامه‌ریزی‌شده"}</b>\n`;
   text += isResult
-    ? `⚽ <b>${escapeHtml(ev.home)}  ${escapeHtml(ev.homeScore)} - ${escapeHtml(ev.awayScore)}  ${escapeHtml(ev.away)}</b>${penLine}\n`
+    ? `⚽ <b>${escapeHtml(ev.home)}  ${escapeHtml(ev.homeScore)} - ${escapeHtml(ev.awayScore)}  ${escapeHtml(ev.away)}</b>${penLine}${scorersLine}\n`
     : `⚽ <b>${escapeHtml(ev.home)} 🆚 ${escapeHtml(ev.away)}</b>\n`;
 
   text += `📍 ${hostTag}${ev.venue ? ` — 🏟️ ${escapeHtml(ev.venue)}` : ""}\n`;
   text += `📅 ${dt.dateFa}\n`;
-  if (!isResult) text += `⏰ ساعت ${dt.timeFa} به وقت ایران\n`;
+  if (!isResult && dt.timeFa && dt.timeFa !== "نامشخص") text += `⏰ ساعت ${dt.timeFa} به وقت ایران\n`;
   if (countdown) text += `${countdown}\n`;
 
-  const keyboard = [[{ text: "🖼️ ساخت پوستر شیشه‌ای با لوگو", callback_data: `p:${teamKey}:${type}` }]];
+  const keyboard = [
+    [
+      { text: "🖼️ پوستر شیشه‌ای بازی", callback_data: `p:${teamKey}:${type}` },
+      { text: "⚔️ تقابل رو در رو (H2H)", callback_data: `h2h:${teamKey}:${type}` },
+    ],
+  ];
+
   if (ev.source === "espn" && ev.idEvent) {
     const slugSafe = (ev.leagueSlug || "all").slice(0, 18);
     keyboard.push([
-      { text: "📋 ترکیب اصلی", callback_data: `lu:${ev.idEvent}:${slugSafe}` },
-      { text: "⚡ نتیجه زنده و آمار", callback_data: `lv:${ev.idEvent}:${slugSafe}` },
+      { text: "🏟️ ترکیب روی زمین چمن", callback_data: `lu:${ev.idEvent}:${slugSafe}` },
+      { text: "📊 کارت آمار و گلزنان", callback_data: `lv:${ev.idEvent}:${slugSafe}` },
+    ]);
+  } else {
+    keyboard.push([
+      { text: "🏟️ ترکیب احتمالی/رسمی روی چمن", callback_data: `plu:${teamKey}:${type}` },
+      { text: "🔄 بروزرسانی اطلاعات", callback_data: `ev:${teamKey}:${type}:1` },
     ]);
   }
 
@@ -1112,14 +1834,11 @@ async function checkMatchReminders(env) {
 
   for (const teamKey of ["barca", "persepolis"]) {
     const team = TEAMS[teamKey];
-
-    // ۱) بررسی بازی بعدی (صبح روز بازی، تأخیر/لغو، ۱ ساعت قبل، ترکیب خودکار)
-    const { event: nextEv } = await fetchTeamEvent(teamKey, "next");
+    const { event: nextEv } = await fetchTeamEvent(env, teamKey, "next", false, 3600);
     if (nextEv?.idEvent) {
-      const dt = formatIranDateFromIso(nextEv.isoDate);
+      const dt = resolveEventDates(nextEv);
       const diffMin = dt.ts ? (dt.ts - nowInfo.ts) / 60000 : -999;
 
-      // هشدار تأخیر یا لغو بازی
       if (nextEv.status?.isDelayed) {
         const delayKey = `rem_delay:${nextEv.idEvent}:${nextEv.status.code}`;
         if (!(await env.BOT_KV.get(delayKey))) {
@@ -1132,7 +1851,6 @@ async function checkMatchReminders(env) {
         }
       }
 
-      // مرحله ۱: یادآور صبح روز بازی (ساعت ۷ تا ۱۲ به وقت ایران)
       if (
         !nextEv.status?.isDelayed &&
         dt.tehranDay &&
@@ -1152,7 +1870,6 @@ async function checkMatchReminders(env) {
         }
       }
 
-      // مرحله ۲: یادآور ۱ ساعت قبل از بازی
       if (!nextEv.status?.isDelayed && diffMin > 0 && diffMin <= 70) {
         const remKey = `rem_1h:${nextEv.idEvent}`;
         if (!(await env.BOT_KV.get(remKey))) {
@@ -1165,17 +1882,20 @@ async function checkMatchReminders(env) {
         }
       }
 
-      // ارسال خودکار ترکیب اصلی به محض آماده شدن (۶۵ دقیقه قبل تا ۱۰ دقیقه بعد از شروع)
       if (nextEv.source === "espn" && !nextEv.status?.isDelayed && diffMin <= 65 && diffMin >= -15) {
         const luKey = `rem_lu:${nextEv.idEvent}`;
         if (!(await env.BOT_KV.get(luKey))) {
           const summary = await fetchEspnSummary(nextEv.idEvent, nextEv.leagueSlug);
-          const luMsg = formatLineupMessage(summary, `${nextEv.home} 🆚 ${nextEv.away}`);
-          if (luMsg) {
+          const luData = buildLineupPitchPayloadFromEspn(summary, teamKey);
+          if (luData) {
+            const slugSafe = (nextEv.leagueSlug || "all").slice(0, 18);
             await tg(cfg, "sendMessage", {
               chat_id: cfg.ADMIN_ID,
-              text: `🚨 <b>ترکیب رسمی بازی ${team.nameFa} اعلام شد!</b> ${team.emoji}\n\n${luMsg}`,
+              text: `🚨 <b>ترکیب رسمی بازی ${team.nameFa} اعلام شد!</b> ${team.emoji}\n\nسیستم: <code>${escapeHtml(luData.payload.formation)}</code>\nبرای دیدن پوستر شیشه‌ای ترکیب روی زمین چمن، دکمه زیر رو بزن:`,
               parse_mode: "HTML",
+              reply_markup: {
+                inline_keyboard: [[{ text: "🏟️ مشاهده پوستر ترکیب روی زمین چمن", callback_data: `lu:${nextEv.idEvent}:${slugSafe}` }]],
+              },
             });
             await env.BOT_KV.put(luKey, "1", { expirationTtl: 86400 * 3 });
           }
@@ -1183,32 +1903,24 @@ async function checkMatchReminders(env) {
       }
     }
 
-    // مرحله ۳: ارسال خودکار نتیجه نهایی + دکمه ساخت فوری پوستر (تا ۶ ساعت بعد از بازی)
-    const { event: lastEv } = await fetchTeamEvent(teamKey, "last");
+    const { event: lastEv } = await fetchTeamEvent(env, teamKey, "last", false, 3600);
     if (lastEv?.idEvent && lastEv.completed && lastEv.ts > 0) {
       const hoursSinceStart = (nowInfo.ts - lastEv.ts) / 3600000;
       if (hoursSinceStart >= 1.5 && hoursSinceStart <= 7) {
         const ftKey = `rem_ft:${lastEv.idEvent}`;
         if (!(await env.BOT_KV.get(ftKey))) {
-          const dt = formatIranDateFromIso(lastEv.isoDate);
-          const payload = buildPayloadFromEvent(teamKey, "last", lastEv, dt);
+          const dt = resolveEventDates(lastEv);
+          const payload = buildMatchPosterPayload(teamKey, "last", lastEv, dt);
           await env.BOT_KV.put(`last_payload:${teamKey}:last`, JSON.stringify(payload), { expirationTtl: 7200 });
-
-          let msgText = `🏁 <b>سوت پایان بازی ${team.nameFa}!</b> ${team.emoji}\n\n🏆 ${escapeHtml(lastEv.league)} | ${lastEv.matchTypeFa}\n⚽ <b>${escapeHtml(lastEv.home)}  ${escapeHtml(lastEv.homeScore)} - ${escapeHtml(lastEv.awayScore)}  ${escapeHtml(lastEv.away)}</b>\n📌 ${lastEv.status?.labelFa || "پایان بازی"}`;
-
+          const kb = [[{ text: "🖼️ ساخت فوری پوستر نتیجه", callback_data: `p:${teamKey}:last` }]];
           if (lastEv.source === "espn") {
-            const summary = await fetchEspnSummary(lastEv.idEvent, lastEv.leagueSlug);
-            const liveTxt = formatLiveAndStatsMessage(summary);
-            if (liveTxt) msgText = `🏁 <b>سوت پایان بازی ${team.nameFa}!</b> ${team.emoji}\n\n${liveTxt}`;
+            kb[0].push({ text: "📊 کارت آمار بازی", callback_data: `lv:${lastEv.idEvent}:${(lastEv.leagueSlug || "all").slice(0, 18)}` });
           }
-
           await tg(cfg, "sendMessage", {
             chat_id: cfg.ADMIN_ID,
-            text: msgText,
+            text: `🏁 <b>سوت پایان بازی ${team.nameFa}!</b> ${team.emoji}\n\n🏆 ${escapeHtml(lastEv.league)} | ${lastEv.matchTypeFa}\n⚽ <b>${escapeHtml(lastEv.home)}  ${escapeHtml(lastEv.homeScore)} - ${escapeHtml(lastEv.awayScore)}  ${escapeHtml(lastEv.away)}</b>\n📌 ${lastEv.status?.labelFa || "پایان بازی"}`,
             parse_mode: "HTML",
-            reply_markup: {
-              inline_keyboard: [[{ text: "🖼️ ساخت فوری پوستر نتیجه", callback_data: `p:${teamKey}:last` }]],
-            },
+            reply_markup: { inline_keyboard: kb },
           });
           await env.BOT_KV.put(ftKey, "1", { expirationTtl: 86400 * 5 });
         }
@@ -1255,48 +1967,206 @@ async function handleUpdate(env, update, baseUrl) {
       return;
     }
 
-    if (data === "st:barca") {
-      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🏆 در حال دریافت جدول و فرم..." });
-      const txt = await buildBarcaStandingsAndForm();
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: txt, parse_mode: "HTML" });
+    if (data.startsWith("ev:")) {
+      const [, teamKey, type, force] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⏳ در حال دریافت اطلاعات..." });
+      await sendMatchCard(env, cfg, chatId, teamKey, type, force === "1");
       return;
     }
 
-    if (data.startsWith("ev:")) {
-      const [, teamKey, type] = data.split(":");
-      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⏳ در حال دریافت اطلاعات..." });
-      await sendMatchCard(env, cfg, chatId, teamKey, type);
+    if (data.startsWith("st:")) {
+      const [, teamKey, force] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🏆 در حال ساخت جدول شیشه‌ای..." });
+      const { payload, err } = await fetchStandingsData(env, teamKey, force === "1");
+      if (!payload) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ ${escapeHtml(err || "جدول پیدا نشد")}`, parse_mode: "HTML" });
+        return;
+      }
+      await renderAndSendPoster(
+        env,
+        cfg,
+        chatId,
+        baseUrl,
+        payload,
+        `🏆 ${payload.title}`,
+        1350,
+        { inline_keyboard: [[{ text: "🔄 بروزرسانی جدول", callback_data: `st:${teamKey}:1` }]] }
+      );
+      return;
+    }
+
+    if (data.startsWith("sch:")) {
+      const [, teamKey, force] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🗓️ در حال ساخت تقویم ۵ بازی آینده..." });
+      const { payload, err } = await fetchUpcomingFiveData(env, teamKey, force === "1");
+      if (!payload) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ ${escapeHtml(err || "برنامه پیدا نشد")}`, parse_mode: "HTML" });
+        return;
+      }
+      await renderAndSendPoster(
+        env,
+        cfg,
+        chatId,
+        baseUrl,
+        payload,
+        `🗓️ ${payload.title}`,
+        1350,
+        { inline_keyboard: [[{ text: "🔄 بروزرسانی برنامه", callback_data: `sch:${teamKey}:1` }]] }
+      );
+      return;
+    }
+
+    if (data.startsWith("sc:")) {
+      const [, teamKey, force] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "👟 در حال ساخت جدول گلزنان..." });
+      const { payload, err } = await fetchTopScorersData(env, teamKey, force === "1");
+      if (!payload) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ ${escapeHtml(err || "آمار گلزنان پیدا نشد")}`, parse_mode: "HTML" });
+        return;
+      }
+      await renderAndSendPoster(
+        env,
+        cfg,
+        chatId,
+        baseUrl,
+        payload,
+        `👟 ${payload.title}`,
+        1350,
+        { inline_keyboard: [[{ text: "🔄 بروزرسانی گلزنان", callback_data: `sc:${teamKey}:1` }]] }
+      );
+      return;
+    }
+
+    if (data.startsWith("h2h:")) {
+      const [, teamKey, type, force] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⚔️ در حال دریافت آمار تقابل‌های اخیر..." });
+      let ev = null;
+      if (env.BOT_KV) {
+        const raw = await env.BOT_KV.get(`last_event:${teamKey}:${type}`);
+        if (raw) ev = JSON.parse(raw);
+      }
+      if (!ev) {
+        const res = await fetchTeamEvent(env, teamKey, type);
+        ev = res.event;
+      }
+      if (!ev) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ اطلاعات بازی پیدا نشد، اول دوباره دکمه بازی رو بزن." });
+        return;
+      }
+      const { payload, err } = await fetchH2HData(env, teamKey, ev, force === "1");
+      if (!payload) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ ${escapeHtml(err || "آمار H2H پیدا نشد")}`, parse_mode: "HTML" });
+        return;
+      }
+      await renderAndSendPoster(
+        env,
+        cfg,
+        chatId,
+        baseUrl,
+        payload,
+        `⚔️ تقابل رو در رو: ${ev.home} 🆚 ${ev.away}`,
+        1350,
+        { inline_keyboard: [[{ text: "🔄 بروزرسانی H2H", callback_data: `h2h:${teamKey}:${type}:1` }]] }
+      );
       return;
     }
 
     if (data.startsWith("lu:")) {
       const [, eventId, leagueSlug] = data.split(":");
-      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "📋 در حال بررسی ترکیب رسمی..." });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🏟️ در حال طراحی ترکیب روی چمن..." });
       const summary = await fetchEspnSummary(eventId, leagueSlug || "all");
-      const msgText = formatLineupMessage(summary);
-      await tg(cfg, "sendMessage", {
-        chat_id: chatId,
-        text:
-          msgText ||
-          "⏳ ترکیب رسمی این بازی هنوز منتشر نشده!\nمعمولاً ۴۵ تا ۶۰ دقیقه قبل از شروع مسابقه اعلام میشه و اگر یادآور روشن باشه، ربات خودش برات می‌فرسته.",
-        parse_mode: "HTML",
-      });
+      const luData = buildLineupPitchPayloadFromEspn(summary, "barca");
+      if (!luData) {
+        await tg(cfg, "sendMessage", {
+          chat_id: chatId,
+          text: "⏳ ترکیب رسمی این بازی هنوز منتشر نشده!\nمعمولاً ۴۵ تا ۶۰ دقیقه قبل از شروع مسابقه اعلام میشه و اگر یادآور روشن باشه، ربات خودش بهت خبر میده.",
+        });
+        return;
+      }
+      await renderAndSendPoster(env, cfg, chatId, baseUrl, luData.payload, luData.caption, 1350);
+      return;
+    }
+
+    if (data.startsWith("plu:")) {
+      const [, teamKey, type] = data.split(":");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🏟️ در حال جستجوی ترکیب پرسپولیس..." });
+      let ev = null;
+      if (env.BOT_KV) {
+        const raw = await env.BOT_KV.get(`last_event:${teamKey}:${type}`);
+        if (raw) ev = JSON.parse(raw);
+      }
+      if (!ev) {
+        const res = await fetchTeamEvent(env, teamKey, type);
+        ev = res.event;
+      }
+      if (!ev) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ اطلاعات بازی پیدا نشد." });
+        return;
+      }
+      const opp = ev.isTargetHome ? ev.away : ev.home;
+      const prompt = `ترکیب رسمی (یا در صورت اعلام نشدن، ترکیب احتمالی) ۱۱ بازیکن اصلی تیم پرسپولیس برای بازی مقابل «${opp}» در «${ev.league}» را پیدا کن.
+خروجی JSON دقیقاً با این ساختار:
+{
+  "found": true,
+  "isOfficial": false,
+  "formation": "4-4-2",
+  "starters": [
+    {"name": "نام فارسی کوتاه بازیکن", "jersey": "1", "position": "GK یا DF یا MF یا FW"}
+  ],
+  "subs": ["نام فارسی ذخیره ۱", "نام فارسی ذخیره ۲"]
+}
+حتماً ۱۱ بازیکن به ترتیب از دروازه‌بان تا مهاجم بیاور.`;
+
+      const { data: gData, err } = await askGeminiJson(env, prompt, `gem:pers:lu:${ev.idEvent}`, 1800, false);
+      if (!gData || !gData.found || !Array.isArray(gData.starters) || gData.starters.length < 7) {
+        await tg(cfg, "sendMessage", {
+          chat_id: chatId,
+          text: `⏳ ترکیب این بازی هنوز منتشر نشده.\n🔎 ${escapeHtml(err || "")}`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const payload = {
+        kind: "lineup",
+        teamKey: "persepolis",
+        teamName: gData.isOfficial ? "پرسپولیس (ترکیب رسمی)" : "پرسپولیس (ترکیب احتمالی)",
+        oppName: opp,
+        league: ev.league,
+        formation: gData.formation || "4-4-2",
+        rows: parseFormationRows(gData.formation, gData.starters.slice(0, 11)),
+        subs: (gData.subs || []).slice(0, 8),
+      };
+      await renderAndSendPoster(
+        env,
+        cfg,
+        chatId,
+        baseUrl,
+        payload,
+        `🏟️ ${payload.teamName} مقابل ${opp} (${payload.formation})`,
+        1350
+      );
       return;
     }
 
     if (data.startsWith("lv:")) {
       const [, eventId, leagueSlug] = data.split(":");
-      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⚡ در حال دریافت آمار بازی..." });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "📊 در حال ساخت کارت آمار و گلزنان..." });
       const summary = await fetchEspnSummary(eventId, leagueSlug || "all");
-      const msgText = formatLiveAndStatsMessage(summary);
-      await tg(cfg, "sendMessage", {
-        chat_id: chatId,
-        text: msgText || "⏳ هنوز آمار یا نتیجه زنده‌ای برای این بازی ثبت نشده.",
-        parse_mode: "HTML",
-        reply_markup: {
-          inline_keyboard: [[{ text: "🔄 بروزرسانی لحظه‌ای آمار", callback_data: `lv:${eventId}:${leagueSlug || "all"}` }]],
-        },
-      });
+      const statsPayload = buildStatsPayloadFromEspn(summary, "barca");
+      if (!statsPayload) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: "⏳ هنوز آمار یا نتیجه زنده‌ای برای این بازی ثبت نشده." });
+        return;
+      }
+      await renderAndSendPoster(
+        env,
+        cfg,
+        chatId,
+        baseUrl,
+        statsPayload,
+        `📊 آمار بازی: ${statsPayload.home} ${statsPayload.homeScore} - ${statsPayload.awayScore} ${statsPayload.away}`,
+        1350,
+        { inline_keyboard: [[{ text: "🔄 بروزرسانی لحظه‌ای آمار", callback_data: `lv:${eventId}:${leagueSlug || "all"}` }]] }
+      );
       return;
     }
 
@@ -1309,18 +2179,23 @@ async function handleUpdate(env, update, baseUrl) {
         if (raw) payload = JSON.parse(raw);
       }
       if (!payload) {
-        const { event: ev } = await fetchTeamEvent(teamKey, type);
-        if (ev) {
-          payload = buildPayloadFromEvent(teamKey, type, ev, formatIranDateFromIso(ev.isoDate));
-        }
+        const { event: ev } = await fetchTeamEvent(env, teamKey, type);
+        if (ev) payload = buildMatchPosterPayload(teamKey, type, ev, resolveEventDates(ev));
       }
       if (!payload) {
         await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ اطلاعات این بازی پیدا نشد، دوباره دکمه بازی رو بزن." });
         return;
       }
-      const posterUrl = await buildSignedPosterUrl(env, cfg, baseUrl, payload);
-      const ok = await sendPosterPhoto(cfg, chatId, posterUrl, `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`);
-      if (!ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغه، چند ثانیه دیگه دوباره بزن." });
+      payload.kind = "match";
+      await renderAndSendPoster(
+        env,
+        cfg,
+        chatId,
+        baseUrl,
+        payload,
+        `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`,
+        1080
+      );
       return;
     }
     return;
@@ -1333,7 +2208,12 @@ async function handleUpdate(env, update, baseUrl) {
 
   if (text === "/start" || text === "/panel") {
     const panel = await buildPanel(env);
-    await tg(cfg, "sendMessage", { chat_id: chatId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: panel.text,
+      parse_mode: "HTML",
+      reply_markup: panel.reply_markup,
+    });
     return;
   }
 
@@ -1355,6 +2235,7 @@ async function handleUpdate(env, update, baseUrl) {
 
     const payload = scoreMatch
       ? {
+          kind: "match",
           teamKey,
           mode: "result",
           home: homeName,
@@ -1370,6 +2251,7 @@ async function handleUpdate(env, update, baseUrl) {
           meta: parts[2] || "⚽ پایان مسابقه",
         }
       : {
+          kind: "match",
           teamKey,
           mode: "matchday",
           home: homeName,
@@ -1383,10 +2265,15 @@ async function handleUpdate(env, update, baseUrl) {
           meta: parts[2] || "🔥 آماده مسابقه!",
         };
 
-    await tg(cfg, "sendMessage", { chat_id: chatId, text: "🖼️ در حال ساخت پوستر شیشه‌ای..." });
-    const posterUrl = await buildSignedPosterUrl(env, cfg, baseUrl, payload);
-    const ok = await sendPosterPhoto(cfg, chatId, posterUrl, `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`);
-    if (!ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغه، دوباره امتحان کن." });
+    await renderAndSendPoster(
+      env,
+      cfg,
+      chatId,
+      baseUrl,
+      payload,
+      `${TEAMS[teamKey].emoji} ${payload.home} - ${payload.away}`,
+      1080
+    );
   }
 }
 
@@ -1416,7 +2303,7 @@ export default {
             payload = JSON.parse(base64UrlToUtf8(d));
           }
           if (!payload) return new Response("Expired", { status: 404 });
-          return new Response(renderFootballPosterHtml(payload), {
+          return new Response(renderPosterHtml(payload), {
             headers: { "Content-Type": "text/html; charset=utf-8" },
           });
         } catch {
