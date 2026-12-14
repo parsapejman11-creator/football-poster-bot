@@ -1,4 +1,4 @@
-// ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای کامل (بارسلونا و پرسپولیس)
+// ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای کامل (بارسلونا و پرسپولیس) - نسخه رایگان بدون 429
 const TEAMS = {
   barca: {
     key: "barca",
@@ -56,6 +56,10 @@ const TEAM_NAMES_FA = {
   "alaves": "آلاوس",
   "deportivo alaves": "آلاوس",
   "deportivo alavés": "آلاوس",
+  "deportivo la coruna": "دپورتیوو لاکرونیا",
+  "deportivo a coruna": "دپورتیوو لاکرونیا",
+  "racing de santander": "راسینگ سانتاندر",
+  "malaga": "مالاگا",
   "leganes": "لگانس",
   "leganés": "لگانس",
   "valladolid": "وایادولید",
@@ -107,10 +111,13 @@ const TEAM_NAMES_FA = {
   "esteghlal": "استقلال",
   "esteghlal fc": "استقلال",
   "esteghlal khuzestan": "استقلال خوزستان",
+  "khuzestan": "استقلال خوزستان",
   "sepahan": "سپاهان",
   "sepahan sc": "سپاهان",
+  "foolad mobarakeh sepahan": "سپاهان",
   "tractor": "تراکتور",
   "tractor sc": "تراکتور",
+  "tractor sport club": "تراکتور",
   "tractor sazi": "تراکتور",
   "foolad": "فولاد خوزستان",
   "foolad khuzestan": "فولاد خوزستان",
@@ -120,12 +127,21 @@ const TEAM_NAMES_FA = {
   "malavan": "ملوان",
   "aluminium arak": "آلومینیوم اراک",
   "shams azar": "شمس‌آذر قزوین",
+  "shams azar qazvin": "شمس‌آذر قزوین",
+  "nassaji": "نساجی مازندران",
   "nassaji mazandaran": "نساجی مازندران",
+  "kheybar": "خیبر خرم‌آباد",
   "kheybar khorramabad": "خیبر خرم‌آباد",
+  "chadormalu": "چادرملو اردکان",
   "chadormalou": "چادرملو اردکان",
   "mes rafsanjan": "مس رفسنجان",
+  "mes shahr-e babak": "مس شهربابک",
+  "mes shahr babak": "مس شهربابک",
+  "sanat naft": "صنعت نفت آبادان",
+  "sanat naft abadan": "صنعت نفت آبادان",
   "havadar": "هوادار",
   "paykan": "پیکان",
+  "fajr": "فجر سپاسی",
   "fajr sepasi": "فجر سپاسی",
   "al hilal": "الهلال",
   "al nassr": "النصر",
@@ -382,7 +398,7 @@ async function fetchWithTimeout(url, ms = 12000, accept = "application/json", in
       ...init,
       signal: ctrl.signal,
       headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         Accept: accept,
         ...(init.headers || {}),
       },
@@ -404,7 +420,82 @@ function getCompetitorLogo(c) {
   return c?.team?.logo || c?.team?.logos?.[0]?.href || "";
 }
 
-// --- موتور سرچ زنده گوگل با Gemini API (مخصوص پرسپولیس، گلزنان و H2H) ---
+// --- دریافت رایگان متن زنده صفحات وب (OneFootball / Wikipedia / ESPN + پشتیبان Jina Reader) ---
+function htmlToCleanText(html) {
+  return String(html || "")
+    .replace(/<time[^>]*datetime=["']([^"']+)["'][^>]*>/gi, " [DATETIME:$1] ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
+    .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
+    .replace(/<\/(p|div|li|tr|h1|h2|h3|h4|section|article)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n")
+    .trim();
+}
+
+async function fetchSingleLivePage(url, maxChars = 9000) {
+  // 1) Wikipedia API (پاسخ JSON مستقیم و بدون محدودیت)
+  if (url.includes("wikipedia.org/w/api.php")) {
+    try {
+      const res = await fetchWithTimeout(url, 10000, "application/json", {
+        headers: { "User-Agent": "FootballPosterBot/1.0 (https://github.com/parsapejman11-creator)" },
+      });
+      if (res.ok) {
+        const j = await res.json();
+        const wiki = j?.parse?.wikitext?.["*"] || "";
+        if (wiki.length > 200) return wiki.slice(0, maxChars);
+      }
+    } catch {}
+    return "";
+  }
+
+  // 2) دریافت مستقیم HTML و حفظ زمان‌های دقیق ISO
+  try {
+    const res = await fetchWithTimeout(url, 10000, "text/html,application/xhtml+xml,*/*;q=0.8", {
+      headers: { "Accept-Language": "en-US,en;q=0.9" },
+    });
+    if (res.ok) {
+      const raw = await res.text();
+      if (raw && !/just a moment|enable javascript and cookies/i.test(raw.slice(0, 1500))) {
+        const clean = htmlToCleanText(raw);
+        if (clean.length > 350) return clean.slice(0, maxChars);
+      }
+    }
+  } catch {}
+
+  // 3) پشتیبان رایگان Jina Reader (بدون نیاز به کلید API)
+  try {
+    const res = await fetchWithTimeout(`https://r.jina.ai/${url}`, 13000, "text/plain,text/markdown,*/*");
+    if (res.ok) {
+      const md = (await res.text()).trim();
+      if (md.length > 250) return md.slice(0, maxChars);
+    }
+  } catch {}
+
+  return "";
+}
+
+async function fetchLiveContext(urls = []) {
+  if (!Array.isArray(urls) || !urls.length) return "";
+  const perPage = urls.length > 1 ? 7500 : 12000;
+  const results = await Promise.all(
+    urls.map(async (u) => {
+      const txt = await fetchSingleLivePage(u, perPage);
+      return txt ? `--- SOURCE: ${u} ---\n${txt}` : "";
+    })
+  );
+  return results.filter(Boolean).join("\n\n").slice(0, 16000);
+}
+
+// --- موتور استخراج JSON با Gemini API رایگان (بدون ابزار پولی google_search) ---
 function extractJsonFromText(text) {
   if (!text) return null;
   const cleaned = String(text).replace(/```json\s*/gi, "").replace(/```/g, "").trim();
@@ -418,7 +509,7 @@ function extractJsonFromText(text) {
   }
 }
 
-async function askGeminiJson(env, prompt, cacheKey, ttlSec = 1800, forceRefresh = false) {
+async function askGeminiJson(env, prompt, cacheKey, ttlSec = 1800, forceRefresh = false, sourceUrls = []) {
   if (!forceRefresh && env.BOT_KV && cacheKey) {
     const cached = await env.BOT_KV.get(cacheKey);
     if (cached) {
@@ -436,17 +527,28 @@ async function askGeminiJson(env, prompt, cacheKey, ttlSec = 1800, forceRefresh 
     };
   }
 
-  const nowInfo = getTehranNowInfo();
-  const fullPrompt = `تاریخ امروز به وقت تهران: ${nowInfo.tehranDay} (${nowInfo.persianToday}).
-با استفاده از جستجوی زنده گوگل، اطلاعات دقیق و به‌روز پیدا کن و فقط و فقط یک شیء JSON معتبر (بدون هیچ متن اضافه‌ای قبل یا بعدش) برگردان. تمام نام تیم‌ها، جام‌ها و تاریخ‌ها به فارسی روان باشند.
+  const liveContext = sourceUrls.length ? await fetchLiveContext(sourceUrls) : "";
+  if (sourceUrls.length && !liveContext) {
+    return {
+      data: null,
+      err: "منبع زنده اطلاعات (OneFootball/Wikipedia) موقتاً در دسترس نبود، چند ثانیه بعد دوباره امتحان کن.",
+    };
+  }
 
-${prompt}`;
+  const nowInfo = getTehranNowInfo();
+  const contextSection = liveContext
+    ? `\n\nداده‌های زنده استخراج‌شده از وب در همین لحظه (ملاک اصلی پاسخ فقط همین داده‌ها هستند؛ تگ‌های [DATETIME:...] زمان دقیق UTC هستند که باید به فرمت ISO حفظ شوند):\n${liveContext}`
+    : "";
+
+  const fullPrompt = `تاریخ امروز به وقت تهران: ${nowInfo.tehranDay} (${nowInfo.persianToday}).
+فقط و فقط یک شیء JSON معتبر (بدون هیچ متن اضافه‌ای قبل یا بعدش) برگردان. تمام نام تیم‌ها، جام‌ها و تاریخ‌ها به فارسی روان باشند.
+${prompt}${contextSection}`;
 
   const models = [
     "gemini-3.5-flash-lite",
-    "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
   ];
   const errors = [];
 
@@ -458,14 +560,17 @@ ${prompt}`;
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: fullPrompt }] }],
-          tools: [{ google_search: {} }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: "application/json",
+          },
         }),
       });
       if (!res.ok) {
         let detail = "";
         try {
           const errJson = await res.json();
-          detail = errJson?.error?.message ? ` (${errJson.error.message.slice(0, 70)})` : "";
+          detail = errJson?.error?.message ? ` (${errJson.error.message.slice(0, 75)})` : "";
         } catch {}
         errors.push(`${model}: HTTP ${res.status}${detail}`);
         continue;
@@ -491,11 +596,22 @@ ${prompt}`;
   return { data: null, err: errors.join(" | ") || "Gemini پاسخ نداد" };
 }
 
-// --- دریافت اطلاعات پرسپولیس از سرچ زنده Gemini ---
+// --- دریافت اطلاعات پرسپولیس از داده‌های زنده OneFootball + پردازش رایگان Gemini ---
 async function fetchPersepolisEventViaGemini(env, type = "next", forceRefresh = false, cacheTtl = 1800) {
   const isNext = type === "next";
+  const urls = isNext
+    ? [
+        "https://onefootball.com/en/team/persepolis-fc-4371",
+        "https://onefootball.com/en/competition/persian-gulf-pro-league-2690/fixtures",
+      ]
+    : [
+        "https://onefootball.com/en/team/persepolis-fc-4371",
+        "https://onefootball.com/en/competition/persian-gulf-pro-league-2690/results",
+      ];
+
   const prompt = isNext
-    ? `اطلاعات بازی بعدی (یا بازی زنده فعلی) تیم فوتبال پرسپولیس تهران را پیدا کن.
+    ? `از روی داده‌های زنده زیر، اطلاعات بازی بعدی (یا بازی زنده فعلی) تیم فوتبال پرسپولیس (Persepolis FC) را استخراج کن.
+اگر تگ [DATETIME:...] کنار بازی بود دقیقاً همان را در isoDate بگذار.
 خروجی JSON دقیقاً با این کلیدها:
 {
   "found": true,
@@ -503,15 +619,15 @@ async function fetchPersepolisEventViaGemini(env, type = "next", forceRefresh = 
   "away": "نام فارسی تیم مهمان",
   "league": "نام فارسی رقابت (مثلاً لیگ برتر خلیج فارس یا جام حذفی ایران یا لیگ نخبگان آسیا)",
   "isFriendly": false,
-  "isoDate": "تاریخ و ساعت دقیق به فرمت ISO با منطقه زمانی تهران مثل 2026-12-18T17:30:00+03:30 یا رشته خالی اگر نامشخص است",
-  "dateFa": "تاریخ شمسی مثل جمعه ۲۸ آذر",
-  "timeFa": "ساعت به وقت ایران مثل ۱۷:۳۰",
-  "venue": "نام ورزشگاه و شهر به فارسی",
+  "isoDate": "زمان دقیق ISO مثل 2026-12-19T12:45:00Z یا رشته خالی اگر نبود",
+  "dateFa": "تاریخ شمسی مثل شنبه ۲۸ آذر",
+  "timeFa": "ساعت به وقت ایران (+03:30) مثل ۱۶:۱۵",
+  "venue": "نام ورزشگاه و شهر به فارسی یا رشته خالی",
   "statusCode": "SCHEDULED یا LIVE یا DELAYED یا POSTPONED یا CANCELED",
   "homeScore": null,
   "awayScore": null
 }`
-    : `نتیجه آخرین بازی انجام‌شده و تمام‌شده تیم فوتبال پرسپولیس تهران را پیدا کن.
+    : `از روی داده‌های زنده زیر، نتیجه آخرین بازی انجام‌شده و تمام‌شده تیم فوتبال پرسپولیس (Persepolis FC) را استخراج کن.
 خروجی JSON دقیقاً با این کلیدها:
 {
   "found": true,
@@ -522,14 +638,14 @@ async function fetchPersepolisEventViaGemini(env, type = "next", forceRefresh = 
   "isoDate": "تاریخ بازی به فرمت ISO یا رشته خالی",
   "dateFa": "تاریخ شمسی بازی",
   "timeFa": "",
-  "venue": "نام ورزشگاه به فارسی",
+  "venue": "نام ورزشگاه به فارسی یا رشته خالی",
   "statusCode": "FINAL",
   "homeScore": "0",
   "awayScore": "0",
-  "scorers": ["نام گلزن و دقیقه به فارسی"]
+  "scorers": []
 }`;
 
-  const { data, err } = await askGeminiJson(env, prompt, `gem:pers:ev:${type}`, cacheTtl, forceRefresh);
+  const { data, err } = await askGeminiJson(env, prompt, `gem:pers:ev:${type}`, cacheTtl, forceRefresh, urls);
   if (!data || !data.found || !data.home || !data.away) {
     return { event: null, err: err || "بازی پرسپولیس پیدا نشد" };
   }
@@ -717,7 +833,7 @@ async function fetchTeamEvent(env, teamKey, type = "next", forceRefresh = false,
   return await fetchPersepolisEventViaGemini(env, type, forceRefresh, geminiTtl);
 }
 
-// --- ساخت داده جدول رده‌بندی و فرم (لالیگا از ESPN / لیگ برتر ایران از Gemini) ---
+// --- ساخت داده جدول رده‌بندی و فرم (لالیگا از ESPN / لیگ برتر ایران از OneFootball + Gemini رایگان) ---
 async function fetchStandingsData(env, teamKey, forceRefresh = false) {
   const team = TEAMS[teamKey];
   if (teamKey === "barca") {
@@ -783,20 +899,23 @@ async function fetchStandingsData(env, teamKey, forceRefresh = false) {
     };
   }
 
-  // پرسپولیس و لیگ برتر ایران از طریق سرچ زنده Gemini
-  const prompt = `جدول رده‌بندی فعلی و به‌روز لیگ برتر فوتبال ایران (لیگ برتر خلیج فارس) شامل ۱۰ تیم اول (و حتماً پرسپولیس اگر بیرون از ۱۰ تیم بود) به همراه فرم ۵ بازی اخیر تیم پرسپولیس را پیدا کن.
+  const urls = [
+    "https://onefootball.com/en/competition/persian-gulf-pro-league-2690/table",
+    "https://onefootball.com/en/team/persepolis-fc-4371",
+  ];
+  const prompt = `از روی داده‌های زنده زیر، جدول رده‌بندی فعلی لیگ برتر فوتبال ایران (۱۰ تیم اول، و حتماً پرسپولیس اگر پایین‌تر از دهم بود) به همراه فرم ۵ بازی اخیر پرسپولیس (Team form) را استخراج کن.
 خروجی JSON دقیقاً با این ساختار:
 {
   "rows": [
-    {"rank": "1", "name": "نام فارسی تیم", "played": "12", "gd": "+10", "pts": "26", "highlight": false}
+    {"rank": "1", "name": "نام فارسی تیم", "played": "15", "gd": "+18", "pts": "30", "highlight": false}
   ],
   "form": [
-    {"res": "W یا D یا L", "score": "2-1", "opp": "نام فارسی حریف"}
+    {"res": "W یا D یا L", "score": "3-1", "opp": "نام فارسی حریف یا تاریخ"}
   ]
 }
 نکته: برای ردیف تیم پرسپولیس مقدار highlight را true بگذار.`;
 
-  const { data, err } = await askGeminiJson(env, prompt, "gem:pers:standings", 7200, forceRefresh);
+  const { data, err } = await askGeminiJson(env, prompt, "gem:pers:standings", 7200, forceRefresh, urls);
   if (!data || !Array.isArray(data.rows) || !data.rows.length) {
     return { payload: null, err: err || "جدول لیگ برتر ایران پیدا نشد" };
   }
@@ -869,7 +988,12 @@ async function fetchUpcomingFiveData(env, teamKey, forceRefresh = false) {
     };
   }
 
-  const prompt = `برنامه ۵ بازی آینده (یا هر تعداد بازی آینده اعلام‌شده تا ۵ بازی) تیم فوتبال پرسپولیس تهران در تمام رقابت‌ها (لیگ برتر ایران، جام حذفی، لیگ نخبگان آسیا و دوستانه) را پیدا کن.
+  const urls = [
+    "https://onefootball.com/en/team/persepolis-fc-4371",
+    "https://onefootball.com/en/competition/persian-gulf-pro-league-2690/fixtures",
+  ];
+  const prompt = `از روی داده‌های زنده زیر، برنامه تا ۵ بازی آینده تیم فوتبال پرسپولیس (Persepolis FC) را استخراج کن.
+اگر تگ [DATETIME:...] کنار هر بازی بود، آن را در isoDate بگذار.
 خروجی JSON دقیقاً با این ساختار:
 {
   "items": [
@@ -878,27 +1002,31 @@ async function fetchUpcomingFiveData(env, teamKey, forceRefresh = false) {
       "isHome": true,
       "league": "نام فارسی رقابت",
       "isFriendly": false,
-      "dateFa": "تاریخ شمسی مثل جمعه ۲۸ آذر",
-      "timeFa": "ساعت به وقت ایران مثل ۱۷:۳۰ یا نامشخص"
+      "isoDate": "زمان ISO یا رشته خالی",
+      "dateFa": "تاریخ شمسی مثل شنبه ۲۸ آذر",
+      "timeFa": "ساعت به وقت ایران (+03:30) مثل ۱۶:۱۵ یا نامشخص"
     }
   ]
 }`;
 
-  const { data, err } = await askGeminiJson(env, prompt, "gem:pers:schedule5", 7200, forceRefresh);
+  const { data, err } = await askGeminiJson(env, prompt, "gem:pers:schedule5", 7200, forceRefresh, urls);
   if (!data || !Array.isArray(data.items) || !data.items.length) {
-    return { payload: null, err: err || "برنامه ۵ بازی آینده پرسپولیس پیدا نشد" };
+    return { payload: null, err: err || "برنامه بازی‌های آینده پرسپولیس پیدا نشد" };
   }
 
-  const items = data.items.slice(0, 5).map((it) => ({
-    opp: translateTeamName(it.opp),
-    oppLogo: "",
-    isHome: Boolean(it.isHome),
-    league: translateLeagueAndType(it.league || "لیگ برتر خلیج فارس").leagueFa,
-    matchTypeShort: it.isFriendly ? "بازی دوستانه" : "بازی رسمی",
-    dateFa: String(it.dateFa || "تاریخ نامشخص"),
-    timeFa: String(it.timeFa || "ساعت نامشخص"),
-    statusLabel: "",
-  }));
+  const items = data.items.slice(0, 5).map((it) => {
+    const dt = formatIranDateFromIso(it.isoDate || "");
+    return {
+      opp: translateTeamName(it.opp),
+      oppLogo: "",
+      isHome: Boolean(it.isHome),
+      league: translateLeagueAndType(it.league || "لیگ برتر خلیج فارس").leagueFa,
+      matchTypeShort: it.isFriendly ? "بازی دوستانه" : "بازی رسمی",
+      dateFa: dt.dateFa !== "نامشخص" ? dt.dateFa : String(it.dateFa || "تاریخ نامشخص"),
+      timeFa: dt.timeFa !== "نامشخص" ? dt.timeFa : String(it.timeFa || "ساعت نامشخص"),
+      statusLabel: "",
+    };
+  });
 
   return {
     payload: {
@@ -914,11 +1042,19 @@ async function fetchUpcomingFiveData(env, teamKey, forceRefresh = false) {
 // --- ساخت داده برترین گلزنان و پاس‌گل‌دهنده‌ها ---
 async function fetchTopScorersData(env, teamKey, forceRefresh = false) {
   const isBarca = teamKey === "barca";
-  const leaguePromptName = isBarca
-    ? "لالیگا اسپانیا (فصل جاری)"
-    : "لیگ برتر فوتبال ایران - خلیج فارس (فصل جاری)";
+  const urls = isBarca
+    ? [
+        "https://www.espn.com/soccer/stats/_/league/esp.1",
+        "https://en.wikipedia.org/w/api.php?action=parse&page=2026%E2%80%9327_La_Liga&prop=wikitext&format=json",
+      ]
+    : [
+        "https://en.wikipedia.org/w/api.php?action=parse&page=2026%E2%80%9327_Persian_Gulf_Pro_League&prop=wikitext&format=json",
+        "https://onefootball.com/en/competition/persian-gulf-pro-league-2690/table",
+      ];
 
-  const prompt = `فهرست ۵ گلزن برتر (Top Scorers) و ۵ پاسور برتر (Top Assists) فعلی در ${leaguePromptName} را پیدا کن.
+  const leaguePromptName = isBarca ? "لالیگا اسپانیا (فصل ۲۰۲۶-۲۰۲۷)" : "لیگ برتر فوتبال ایران (فصل ۲۰۲۶-۲۰۲۷)";
+  const prompt = `از روی داده‌های زنده زیر، فهرست ۵ گلزن برتر (Top Scorers) و ۵ پاسور برتر (Top Assists) فعلی در ${leaguePromptName} را استخراج کن.
+اگر آمار پاسورها در صفحه نبود، لیست assists را خالی بگذار.
 خروجی JSON دقیقاً با این ساختار:
 {
   "goals": [
@@ -929,7 +1065,7 @@ async function fetchTopScorersData(env, teamKey, forceRefresh = false) {
   ]
 }`;
 
-  const { data, err } = await askGeminiJson(env, prompt, `gem:${teamKey}:scorers`, 21600, forceRefresh);
+  const { data, err } = await askGeminiJson(env, prompt, `gem:${teamKey}:scorers`, 21600, forceRefresh, urls);
   if (!data || (!Array.isArray(data.goals) && !Array.isArray(data.assists))) {
     return { payload: null, err: err || "آمار گلزنان پیدا نشد" };
   }
@@ -998,20 +1134,20 @@ async function fetchH2HData(env, teamKey, ev, forceRefresh = false) {
   }
 
   if (!meetings.length) {
-    const prompt = `آمار ۵ تقابل رسمی اخیر (Head to Head) بین دو تیم فوتبال «${ev.home}» و «${ev.away}» را پیدا کن.
+    const prompt = `آمار ۵ تقابل رسمی اخیر (Head to Head) بین دو تیم فوتبال «${ev.home}» و «${ev.away}» را بنویس.
 خروجی JSON دقیقاً با این ساختار:
 {
   "homeWins": 3,
   "draws": 1,
   "awayWins": 1,
   "meetings": [
-    {"home": "نام فارسی میزبان آن بازی", "away": "نام فارسی مهمان آن بازی", "score": "2 - 1", "dateFa": "مثلاً آبان ۱۴۰۴", "league": "نام فارسی رقابت"}
+    {"home": "نام فارسی میزبان آن بازی", "away": "نام فارسی مهمان آن بازی", "score": "2 - 1", "dateFa": "مثلاً ۱۴۰۴", "league": "نام فارسی رقابت"}
   ]
 }
 نکته: homeWins تعداد بردهای تیم «${ev.home}» و awayWins تعداد بردهای تیم «${ev.away}» در این ۵ بازی باشد.`;
 
     const cacheKey = `gem:h2h:${teamKey}:${ev.idEvent}`;
-    const { data, err } = await askGeminiJson(env, prompt, cacheKey, 21600, forceRefresh);
+    const { data, err } = await askGeminiJson(env, prompt, cacheKey, 21600, forceRefresh, []);
     if (!data || !Array.isArray(data.meetings) || !data.meetings.length) {
       return { payload: null, err: err || "اطلاعات تقابل‌های رو در رو پیدا نشد" };
     }
@@ -1073,7 +1209,6 @@ function parseFormationRows(formationStr, starters) {
   if (cursor < sorted.length && rows.length) {
     rows[rows.length - 1].push(...sorted.slice(cursor));
   }
-  // معکوس می‌کنیم تا مهاجمان بالا و دروازه‌بان پایین زمین چمن باشد
   return rows.reverse();
 }
 
@@ -1574,23 +1709,25 @@ function renderH2HPoster(payload, team) {
 
 function renderScorersPoster(payload, team) {
   const renderList = (items, unitColor, unitLabel) =>
-    (items || [])
-      .map(
-        (x, i) => `
-        <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);padding:13px 20px;border-radius:18px">
-          <div style="display:flex;align-items:center;gap:16px">
-            <div style="width:40px;height:40px;border-radius:12px;background:rgba(15,23,42,0.6);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:${unitColor}">${i + 1}</div>
-            <div>
-              <div style="font-size:24px;font-weight:900">${escapeHtml(x.name)}</div>
-              <div style="font-size:18px;color:rgba(255,255,255,0.75)">${escapeHtml(x.team)}</div>
-            </div>
-          </div>
-          <div style="background:rgba(15,23,42,0.55);border:1.5px solid ${unitColor};padding:6px 20px;border-radius:14px;font-size:24px;font-weight:900;color:${unitColor}">
-            ${escapeHtml(x.count)} ${unitLabel}
-          </div>
-        </div>`
-      )
-      .join("");
+    (items || []).length
+      ? (items || [])
+          .map(
+            (x, i) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);padding:13px 20px;border-radius:18px">
+              <div style="display:flex;align-items:center;gap:16px">
+                <div style="width:40px;height:40px;border-radius:12px;background:rgba(15,23,42,0.6);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:${unitColor}">${i + 1}</div>
+                <div>
+                  <div style="font-size:24px;font-weight:900">${escapeHtml(x.name)}</div>
+                  <div style="font-size:18px;color:rgba(255,255,255,0.75)">${escapeHtml(x.team)}</div>
+                </div>
+              </div>
+              <div style="background:rgba(15,23,42,0.55);border:1.5px solid ${unitColor};padding:6px 20px;border-radius:14px;font-size:24px;font-weight:900;color:${unitColor}">
+                ${escapeHtml(x.count)} ${unitLabel}
+              </div>
+            </div>`
+          )
+          .join("")
+      : `<div style="text-align:center;font-size:21px;color:rgba(255,255,255,0.68);padding:16px 0">آمار ثبت نشده</div>`;
 
   const body = `
     <div class="top">
@@ -2101,7 +2238,7 @@ async function handleUpdate(env, update, baseUrl) {
 
     if (data.startsWith("plu:")) {
       const [, teamKey, type] = data.split(":");
-      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🏟️ در حال جستجوی ترکیب پرسپولیس..." });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🏟️ در حال طراحی ترکیب پرسپولیس..." });
       let ev = null;
       if (env.BOT_KV) {
         const raw = await env.BOT_KV.get(`last_event:${teamKey}:${type}`);
@@ -2116,7 +2253,11 @@ async function handleUpdate(env, update, baseUrl) {
         return;
       }
       const opp = ev.isTargetHome ? ev.away : ev.home;
-      const prompt = `ترکیب رسمی (یا در صورت اعلام نشدن، ترکیب احتمالی) ۱۱ بازیکن اصلی تیم پرسپولیس برای بازی مقابل «${opp}» در «${ev.league}» را پیدا کن.
+      const squadUrls = [
+        "https://onefootball.com/en/team/persepolis-fc-4371/squad",
+        "https://onefootball.com/en/team/persepolis-fc-4371",
+      ];
+      const prompt = `از روی فهرست بازیکنان فعلی تیم پرسپولیس در داده‌های زیر، بهترین ترکیب ۱۱ نفره احتمالی (یا رسمی اگر ذکر شده) پرسپولیس برای بازی مقابل «${opp}» در «${ev.league}» را بچین.
 خروجی JSON دقیقاً با این ساختار:
 {
   "found": true,
@@ -2127,13 +2268,13 @@ async function handleUpdate(env, update, baseUrl) {
   ],
   "subs": ["نام فارسی ذخیره ۱", "نام فارسی ذخیره ۲"]
 }
-حتماً ۱۱ بازیکن به ترتیب از دروازه‌بان تا مهاجم بیاور.`;
+حتماً ۱۱ بازیکن واقعی از اسکواد زیر به ترتیب از دروازه‌بان تا مهاجم بیاور.`;
 
-      const { data: gData, err } = await askGeminiJson(env, prompt, `gem:pers:lu:${ev.idEvent}`, 1800, false);
+      const { data: gData, err } = await askGeminiJson(env, prompt, `gem:pers:lu:${ev.idEvent}`, 3600, false, squadUrls);
       if (!gData || !gData.found || !Array.isArray(gData.starters) || gData.starters.length < 7) {
         await tg(cfg, "sendMessage", {
           chat_id: chatId,
-          text: `⏳ ترکیب این بازی هنوز منتشر نشده.\n🔎 ${escapeHtml(err || "")}`,
+          text: `⏳ ترکیب این بازی آماده نشد.\n🔎 ${escapeHtml(err || "")}`,
           parse_mode: "HTML",
         });
         return;
