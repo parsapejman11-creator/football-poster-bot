@@ -1,4 +1,4 @@
-// ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای کامل (بارسلونا و پرسپولیس)
+// ربات حرفه‌ای فوتبالی و پوسترساز شیشه‌ای (بارسلونا و پرسپولیس) + سپر امنیتی ۱۱ لایه
 const TEAMS = {
   barca: {
     key: "barca",
@@ -154,6 +154,8 @@ const TEAM_NAMES_FA = {
   "al ain": "العین",
 };
 
+const SEVEN_DAYS_SEC = 7 * 86400; // 604800 ثانیه (دقیقاً ۷ روز)
+
 function translateTeamName(name) {
   if (!name) return "نامشخص";
   const raw = String(name).trim();
@@ -304,22 +306,230 @@ function escapeHtml(str) {
   return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function sanitizeUserInput(str, maxLen = 220) {
+  return String(str || "")
+    .replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E]/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
 function getConfig(env) {
   return {
     BOT_TOKEN: env.BOT_TOKEN || "",
-    ADMIN_ID: String(env.ADMIN_ID || ""),
-    WEBHOOK_SECRET: String(env.WEBHOOK_SECRET || ""),
-    GEMINI_API_KEY: String(env.GEMINI_API_KEY || ""),
+    ADMIN_ID: String(env.ADMIN_ID || "").trim(),
+    WEBHOOK_SECRET: String(env.WEBHOOK_SECRET || "").trim(),
+    GEMINI_API_KEY: String(env.GEMINI_API_KEY || "").trim(),
     TELEGRAM_API: `https://api.telegram.org/bot${env.BOT_TOKEN}`,
   };
 }
 
-async function tg(cfg, method, body) {
+function formatTehranClockNow() {
+  return new Intl.DateTimeFormat("fa-IR", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Tehran",
+  }).format(new Date());
+}
+
+// ============================================================
+// سیستم امنیت ۱۱ لایه (حافظه BOT_KV، بن ۷ روزه، ضدنفوذ، لیست سفید)
+// ============================================================
+async function isPanicMode(env) {
+  if (!env.BOT_KV) return false;
+  return (await env.BOT_KV.get("sec:panic")) === "1";
+}
+
+async function isProtectContentEnabled(env) {
+  if (!env.BOT_KV) return false;
+  return (await env.BOT_KV.get("sec:protect_content")) === "1";
+}
+
+async function appendSecurityLog(env, type, detail) {
+  if (!env.BOT_KV) return;
   try {
+    const raw = await env.BOT_KV.get("sec:logs");
+    const logs = raw ? JSON.parse(raw) : [];
+    logs.unshift({
+      time: formatTehranClockNow(),
+      type: String(type || "SECURITY"),
+      detail: String(detail || "").slice(0, 220),
+    });
+    await env.BOT_KV.put("sec:logs", JSON.stringify(logs.slice(0, 12)), { expirationTtl: 86400 * 14 });
+    const countRaw = await env.BOT_KV.get("sec:intrusion_count");
+    const nextCount = (Number(countRaw) || 0) + 1;
+    await env.BOT_KV.put("sec:intrusion_count", String(nextCount));
+  } catch {}
+}
+
+async function sendThrottledSecurityAlert(env, cfg, throttleKey, text, replyMarkup = null) {
+  if (!cfg.ADMIN_ID) return;
+  if (env.BOT_KV && throttleKey) {
+    const k = `sec:alert_lock:${throttleKey}`;
+    if (await env.BOT_KV.get(k)) return;
+    await env.BOT_KV.put(k, "1", { expirationTtl: 600 }); // حداکثر ۱ هشدار مشابه در هر ۱۰ دقیقه
+  }
+  const body = {
+    chat_id: cfg.ADMIN_ID,
+    text,
+    parse_mode: "HTML",
+  };
+  if (replyMarkup) body.reply_markup = replyMarkup;
+  await tg(cfg, "sendMessage", body);
+}
+
+async function isUserBanned(env, userId) {
+  if (!env.BOT_KV || !userId) return false;
+  const v = await env.BOT_KV.get(`ban:${userId}`);
+  return Boolean(v);
+}
+
+async function banUserInKv(env, cfg, userObj, reason, ttlSec = SEVEN_DAYS_SEC, isPermanent = false) {
+  if (!env.BOT_KV || !userObj?.id) return;
+  const uid = String(userObj.id);
+  if (uid === cfg.ADMIN_ID) return;
+
+  const fullName = [userObj.first_name, userObj.last_name].filter(Boolean).join(" ") || "بدون نام";
+  const username = userObj.username ? `@${userObj.username}` : "ندارد";
+  const nowStr = formatTehranClockNow();
+  const expMs = Date.now() + ttlSec * 1000;
+  const expStr = isPermanent
+    ? "دائمی"
+    : new Intl.DateTimeFormat("fa-IR", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "Asia/Tehran",
+      }).format(new Date(expMs));
+
+  const info = {
+    id: uid,
+    name: fullName,
+    username,
+    reason,
+    bannedAt: nowStr,
+    expiresAt: expStr,
+    permanent: isPermanent,
+  };
+
+  await env.BOT_KV.put(`ban:${uid}`, isPermanent ? "perm" : "7d", { expirationTtl: ttlSec });
+  await env.BOT_KV.put(`ban_info:${uid}`, JSON.stringify(info), { expirationTtl: ttlSec });
+
+  try {
+    const rawList = await env.BOT_KV.get("sec:banned_ids");
+    const list = rawList ? JSON.parse(rawList) : [];
+    const filtered = list.filter((x) => x !== uid);
+    filtered.unshift(uid);
+    await env.BOT_KV.put("sec:banned_ids", JSON.stringify(filtered.slice(0, 50)));
+  } catch {}
+
+  await appendSecurityLog(env, isPermanent ? "بن دائمی" : "بن ۷ روزه", `${fullName} (${uid}) — ${reason}`);
+
+  const alertText =
+    `🚨 <b>هشدار حمله / اسپم — کاربر در BOT_KV بن شد!</b>\n\n` +
+    `👤 نام: <b>${escapeHtml(fullName)}</b>\n` +
+    `🆔 آیدی عددی: <code>${escapeHtml(uid)}</code>\n` +
+    `📎 یوزرنیم: ${escapeHtml(username)}\n` +
+    `⚠️ دلیل: <b>${escapeHtml(reason)}</b>\n` +
+    `⏳ مدت مسدودی: <b>${isPermanent ? "دائمی" : "۷ روز (آزادی خودکار بعد از ۷ روز)"}</b>\n` +
+    `🕒 زمان رفع بن: ${escapeHtml(expStr)}`;
+
+  await tg(cfg, "sendMessage", {
+    chat_id: cfg.ADMIN_ID,
+    text: alertText,
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "⛔ تبدیل به بن دائمی", callback_data: `sec:permban:${uid}` },
+          { text: "🔓 رفع بن فوری", callback_data: `sec:unban:${uid}` },
+        ],
+      ],
+    },
+  });
+}
+
+async function unbanUserInKv(env, uid) {
+  if (!env.BOT_KV || !uid) return;
+  await env.BOT_KV.delete(`ban:${uid}`);
+  await env.BOT_KV.delete(`ban_info:${uid}`);
+  await env.BOT_KV.delete(`spam_cnt:${uid}`);
+  try {
+    const rawList = await env.BOT_KV.get("sec:banned_ids");
+    if (rawList) {
+      const list = JSON.parse(rawList).filter((x) => x !== String(uid));
+      await env.BOT_KV.put("sec:banned_ids", JSON.stringify(list));
+    }
+  } catch {}
+}
+
+async function checkNonAdminSpamAndBan(env, cfg, userObj, actionLabel = "ارسال پیام") {
+  const uid = String(userObj?.id || "");
+  if (!uid || uid === cfg.ADMIN_ID) return false;
+
+  if (await isUserBanned(env, uid)) return true;
+
+  if (!env.BOT_KV) return true;
+  const rateKey = `spam_cnt:${uid}`;
+  const cur = Number((await env.BOT_KV.get(rateKey)) || "0") + 1;
+  await env.BOT_KV.put(rateKey, String(cur), { expirationTtl: 15 });
+
+  // بیش از ۳ درخواست در ۱۵ ثانیه = اسپم و بن خودکار ۷ روزه
+  if (cur >= 4) {
+    await banUserInKv(env, cfg, userObj, `اسپم (${cur} درخواست در ۱۵ ثانیه هنگام ${actionLabel})`, SEVEN_DAYS_SEC, false);
+  }
+  return true;
+}
+
+async function getAllowedChats(env) {
+  if (!env.BOT_KV) return {};
+  try {
+    const raw = await env.BOT_KV.get("sec:allowed_chats");
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function setAllowedChat(env, chatObj) {
+  if (!env.BOT_KV || !chatObj?.id) return;
+  const map = await getAllowedChats(env);
+  map[String(chatObj.id)] = {
+    id: String(chatObj.id),
+    title: String(chatObj.title || "کانال / گروه"),
+    username: chatObj.username ? `@${chatObj.username}` : "",
+    type: String(chatObj.type || "channel"),
+    addedAt: formatTehranClockNow(),
+  };
+  await env.BOT_KV.put("sec:allowed_chats", JSON.stringify(map));
+}
+
+async function removeAllowedChat(env, chatId) {
+  if (!env.BOT_KV || !chatId) return;
+  const map = await getAllowedChats(env);
+  delete map[String(chatId)];
+  await env.BOT_KV.put("sec:allowed_chats", JSON.stringify(map));
+}
+
+async function tg(cfg, method, body, env = null) {
+  try {
+    const payload = { ...body };
+    if (env && (method === "sendMessage" || method === "sendPhoto") && payload.protect_content === undefined) {
+      if (await isProtectContentEnabled(env)) {
+        payload.protect_content = true;
+      }
+    }
     const res = await fetch(`${cfg.TELEGRAM_API}/${method}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
     });
     return await res.json();
   } catch (e) {
@@ -420,7 +630,7 @@ function getCompetitorLogo(c) {
   return c?.team?.logo || c?.team?.logos?.[0]?.href || "";
 }
 
-// --- دریافت رایگان متن زنده صفحات وب (OneFootball / Wikipedia / ESPN + پشتیبان Jina Reader) ---
+// --- دریافت رایگان متن زنده صفحات وب ---
 function htmlToCleanText(html) {
   return String(html || "")
     .replace(/<time[^>]*datetime=["']([^"']+)["'][^>]*>/gi, " [DATETIME:$1] ")
@@ -507,6 +717,10 @@ function extractJsonFromText(text) {
 }
 
 async function askGeminiJson(env, prompt, cacheKey, ttlSec = 1800, forceRefresh = false, sourceUrls = []) {
+  if (await isPanicMode(env)) {
+    return { data: null, err: "🚨 قفل اضطراری (Panic Mode) فعال است؛ پردازش موقتاً متوقف شد." };
+  }
+
   if (!forceRefresh && env.BOT_KV && cacheKey) {
     const cached = await env.BOT_KV.get(cacheKey);
     if (cached) {
@@ -593,7 +807,7 @@ ${prompt}${contextSection}`;
   return { data: null, err: errors.join(" | ") || "Gemini پاسخ نداد" };
 }
 
-// --- دریافت اطلاعات پرسپولیس از داده‌های زنده OneFootball + پردازش رایگان Gemini ---
+// --- دریافت اطلاعات پرسپولیس ---
 async function fetchPersepolisEventViaGemini(env, type = "next", forceRefresh = false, cacheTtl = 1800) {
   const isNext = type === "next";
   const urls = isNext
@@ -1089,7 +1303,7 @@ async function fetchTopScorersData(env, teamKey, forceRefresh = false) {
   };
 }
 
-// --- ساخت داده تقابل‌های رو در رو (H2H) با گل‌های دقیق هر تیم ---
+// --- ساخت داده تقابل‌های رو در رو (H2H) ---
 async function fetchH2HData(env, teamKey, ev, forceRefresh = false) {
   let homeWins = 0;
   let awayWins = 0;
@@ -1266,7 +1480,7 @@ function buildLineupPitchPayloadFromEspn(summary, teamKey = "barca") {
   };
 }
 
-// --- استخراج آمار و گلزنان بازی از ESPN برای پوستر شیشه‌ای ---
+// --- استخراج آمار و گلزنان بازی از ESPN ---
 function buildStatsPayloadFromEspn(summary, teamKey = "barca") {
   const comp = summary?.header?.competitions?.[0];
   if (!comp) return null;
@@ -1351,7 +1565,7 @@ function buildStatsPayloadFromEspn(summary, teamKey = "barca") {
 }
 
 // ============================================================
-// سیستم طراحی پوسترهای شیشه‌ای ۱۰۸۰×۱۰۸۰ (بدون برش و بدون برعکس شدن)
+// سیستم طراحی پوسترهای شیشه‌ای ۱۰۸۰×۱۰۸۰
 // ============================================================
 function baseGlassShell(team, bodyHtml) {
   return `<!DOCTYPE html>
@@ -1595,7 +1809,6 @@ function renderStatsPoster(payload, team) {
         .join("")
     : `<div style="text-align:center;font-size:21px;color:rgba(255,255,255,0.75);padding:30px 0">آمار جزئی این مسابقه هنوز ثبت نشده است.</div>`;
 
-  // در RTL: میزبان سمت راست و گل میزبان سمت راست؛ مهمان سمت چپ و گل مهمان سمت چپ
   const body = `
     <div class="top">
       <div class="pill">${escapeHtml(payload.statusLabel || "آمار مسابقه")}</div>
@@ -1670,7 +1883,6 @@ function renderH2HPoster(payload, team) {
       ? `<img src="${escapeHtml(url)}" style="width:68px;height:68px;object-fit:contain" onerror="this.style.display='none'"/>`
       : "";
 
-  // در RTL: تیم میزبان سمت راست و گل میزبان سمت راست؛ تیم مهمان سمت چپ و گل مهمان سمت چپ
   const rows = (payload.meetings || [])
     .map((m) => {
       const hScore = m.homeScore !== undefined ? m.homeScore : String(m.score || "").split("-")[0]?.trim() || "0";
@@ -1789,10 +2001,10 @@ function renderPosterHtml(payload) {
 }
 
 async function buildSignedPosterUrl(env, cfg, baseUrl, payload) {
-  const exp = Date.now() + 5 * 60 * 1000;
+  const exp = Date.now() + 3 * 60 * 1000; // اعتبار کوتاه ۳ دقیقه‌ای
   if (env.BOT_KV) {
-    const pid = crypto.randomUUID().replace(/-/g, "").slice(0, 14);
-    await env.BOT_KV.put(`poster:${pid}`, JSON.stringify(payload), { expirationTtl: 600 });
+    const pid = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+    await env.BOT_KV.put(`poster:${pid}`, JSON.stringify(payload), { expirationTtl: 240 });
     const sig = await signPayload(cfg.WEBHOOK_SECRET, pid, exp);
     return `${baseUrl}?poster=1&pid=${pid}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
   }
@@ -1801,7 +2013,8 @@ async function buildSignedPosterUrl(env, cfg, baseUrl, payload) {
   return `${baseUrl}?poster=1&d=${d}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
 }
 
-async function sendPosterPhoto(cfg, chatId, posterUrl, caption, replyMarkup = null) {
+async function sendPosterPhoto(cfg, chatId, posterUrl, caption, replyMarkup = null, env = null) {
+  const protect = env ? await isProtectContentEnabled(env) : false;
   const renderers = [
     `https://image.thum.io/get/width/1080/crop/1080/wait/3/noanimate/${posterUrl}`,
     `https://image.thum.io/get/width/1080/crop/1080/noanimate/${posterUrl}`,
@@ -1818,6 +2031,7 @@ async function sendPosterPhoto(cfg, chatId, posterUrl, caption, replyMarkup = nu
           form.append("chat_id", String(chatId));
           if (caption) form.append("caption", caption.slice(0, 1020));
           if (replyMarkup) form.append("reply_markup", JSON.stringify(replyMarkup));
+          if (protect) form.append("protect_content", "true");
           form.append("photo", new Blob([ab], { type: ct }), "poster.png");
           const res = await fetch(`${cfg.TELEGRAM_API}/sendPhoto`, { method: "POST", body: form });
           const data = await res.json();
@@ -1830,9 +2044,17 @@ async function sendPosterPhoto(cfg, chatId, posterUrl, caption, replyMarkup = nu
 }
 
 async function renderAndSendPoster(env, cfg, chatId, baseUrl, payload, caption, replyMarkup = null) {
+  if (await isPanicMode(env)) {
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: "🚨 <b>قفل اضطراری (Panic Mode) فعال است!</b>\nبرای ساخت پوستر ابتدا از پنل امنیت قفل اضطراری را خاموش کن.",
+      parse_mode: "HTML",
+    });
+    return false;
+  }
   const waitMsg = await tg(cfg, "sendMessage", { chat_id: chatId, text: "🖼️ در حال طراحی پوستر شیشه‌ای..." });
   const posterUrl = await buildSignedPosterUrl(env, cfg, baseUrl, payload);
-  const ok = await sendPosterPhoto(cfg, chatId, posterUrl, caption, replyMarkup);
+  const ok = await sendPosterPhoto(cfg, chatId, posterUrl, caption, replyMarkup, env);
   if (waitMsg?.result?.message_id) {
     await tg(cfg, "deleteMessage", { chat_id: chatId, message_id: waitMsg.result.message_id });
   }
@@ -1850,8 +2072,12 @@ async function getReminderEnabled(env) {
 
 async function buildPanel(env) {
   const rem = await getReminderEnabled(env);
+  const panic = await isPanicMode(env);
+  const banner = panic
+    ? "🚨 <b>هشدار: قفل اضطراری (Panic Mode) روشن است!</b>\n\n"
+    : "";
   return {
-    text: "⚽ <b>پنل شیشه‌ای بارسلونا و پرسپولیس</b>\n\nیکی از گزینه‌های زیر رو انتخاب کن یا برای ساخت پوستر دستی، نتیجه رو بفرست:",
+    text: `${banner}⚽ <b>پنل شیشه‌ای بارسلونا و پرسپولیس</b>\n\nیکی از گزینه‌های زیر رو انتخاب کن یا برای ساخت پوستر دستی، نتیجه رو بفرست:`,
     reply_markup: {
       inline_keyboard: [
         [
@@ -1878,6 +2104,69 @@ async function buildPanel(env) {
           { text: "🖼️ راهنمای پوستر دستی", callback_data: "help:poster" },
           { text: rem ? "🔔 یادآور هوشمند: روشن ✅" : "🔕 یادآور هوشمند: خاموش", callback_data: "toggle:rem" },
         ],
+        [
+          { text: panic ? "🚨 امنیت (قفل اضطراری روشن!)" : "🛡️ امنیت و قفل ضدنفوذ", callback_data: "sec:menu" },
+        ],
+      ],
+    },
+  };
+}
+
+async function buildSecurityPanel(env) {
+  const panic = await isPanicMode(env);
+  const protect = await isProtectContentEnabled(env);
+  const allowed = await getAllowedChats(env);
+  const allowedCount = Object.keys(allowed).length;
+
+  let bannedCount = 0;
+  let intrusionCount = 0;
+  if (env.BOT_KV) {
+    try {
+      const rawBans = await env.BOT_KV.get("sec:banned_ids");
+      const ids = rawBans ? JSON.parse(rawBans) : [];
+      for (const uid of ids) {
+        if (await isUserBanned(env, uid)) bannedCount++;
+      }
+      intrusionCount = Number((await env.BOT_KV.get("sec:intrusion_count")) || "0");
+    } catch {}
+  }
+
+  const text =
+    `🛡️ <b>مرکز کنترل امنیت ربات (۱۱ لایه محافظتی)</b>\n\n` +
+    `• قفل ضد افزودن به کانال غریبه: <b>فعال ✅</b>\n` +
+    `• سپر ضد اسپم (بن خودکار ۷ روزه در BOT_KV): <b>فعال ✅</b>\n` +
+    `• لینک یک‌بارمصرف پوسترها: <b>فعال ✅</b>\n` +
+    `• وضعیت قفل اضطراری (Panic Mode): <b>${panic ? "🚨 روشن (ربات قفل است)" : "🟢 عادی"}</b>\n` +
+    `• قفل ضد فوروارد و ذخیره محتوا: <b>${protect ? "🔒 روشن" : "🔓 خاموش"}</b>\n` +
+    `• کانال‌های مجاز (لیست سفید): <b>${allowedCount} مورد</b>\n` +
+    `• کاربران مسدود در BOT_KV: <b>${bannedCount} نفر</b>\n` +
+    `• کل تلاش‌های نفوذ/اسپم ثبت‌شده: <b>${intrusionCount} مورد</b>`;
+
+  return {
+    text,
+    reply_markup: {
+      inline_keyboard: [
+        [
+          {
+            text: panic ? "🟢 خاموش کردن قفل اضطراری" : "🚨 فعال‌سازی قفل اضطراری (Panic)",
+            callback_data: "sec:panic",
+          },
+        ],
+        [
+          {
+            text: protect ? "🔓 خاموش کردن قفل فوروارد" : "🔒 روشن کردن قفل فوروارد و کپی",
+            callback_data: "sec:protect",
+          },
+        ],
+        [
+          { text: `📢 کانال‌های مجاز (${allowedCount})`, callback_data: "sec:channels" },
+          { text: `⛔ لیست بن ۷ روزه (${bannedCount})`, callback_data: "sec:bans" },
+        ],
+        [
+          { text: "📜 لاگ حملات و نفوذ", callback_data: "sec:logs" },
+          { text: "🔍 بررسی سلامت و وب‌هوک", callback_data: "sec:audit" },
+        ],
+        [{ text: "🔙 بازگشت به پنل اصلی", callback_data: "sec:home" }],
       ],
     },
   };
@@ -1989,12 +2278,13 @@ async function sendMatchCard(env, cfg, chatId, teamKey, type, forceRefresh = fal
     text: text.trim(),
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: keyboard },
-  });
+  }, env);
 }
 
-// --- یادآور هوشمند ۳ مرحله‌ای + ترکیب خودکار + هشدار تأخیر + نتیجه فوری پایان بازی ---
+// --- یادآور هوشمند ۳ مرحله‌ای ---
 async function checkMatchReminders(env) {
   if (!env.BOT_KV) return;
+  if (await isPanicMode(env)) return;
   if (!(await getReminderEnabled(env))) return;
   const cfg = getConfig(env);
   const nowInfo = getTehranNowInfo();
@@ -2099,12 +2389,285 @@ async function checkMatchReminders(env) {
 async function handleUpdate(env, update, baseUrl) {
   const cfg = getConfig(env);
 
+  // ۱) محافظت در برابر افزودن ربات به کانال‌ها و گروه‌های غریبه (my_chat_member)
+  if (update.my_chat_member) {
+    const mcm = update.my_chat_member;
+    const chat = mcm.chat || {};
+    const actor = mcm.from || {};
+    const actorId = String(actor.id || "");
+    const newStatus = mcm.new_chat_member?.status || "";
+
+    if (chat.type && chat.type !== "private") {
+      if (["member", "administrator"].includes(newStatus)) {
+        if (actorId !== cfg.ADMIN_ID) {
+          await tg(cfg, "leaveChat", { chat_id: chat.id });
+          const fullName = [actor.first_name, actor.last_name].filter(Boolean).join(" ") || "ناشناس";
+          const uname = actor.username ? `@${actor.username}` : "ندارد";
+          await banUserInKv(
+            env,
+            cfg,
+            actor,
+            `تلاش غیرمجاز برای افزودن ربات به کانال/گروه «${chat.title || chat.id}»`,
+            SEVEN_DAYS_SEC,
+            false
+          );
+          await tg(cfg, "sendMessage", {
+            chat_id: cfg.ADMIN_ID,
+            text:
+              `🛡️ <b>دفع نفوذ به کانال غریبه!</b>\n\n` +
+              `فردی قصد داشت ربات را به کانال/گروه غیرمجاز اضافه کند و ربات <b>بلافاصله خارج شد</b>:\n` +
+              `📢 نام کانال/گروه: <b>${escapeHtml(chat.title || "نامشخص")}</b> (<code>${escapeHtml(chat.id)}</code>)\n` +
+              `👤 شخص اضافه‌کننده: <b>${escapeHtml(fullName)}</b> (${escapeHtml(uname)} | <code>${escapeHtml(actorId)}</code>)`,
+            parse_mode: "HTML",
+          });
+        } else {
+          await setAllowedChat(env, chat);
+          await appendSecurityLog(env, "افزودن مجاز کانال", `کانال «${chat.title || chat.id}» توسط ادمین ثبت شد`);
+          await tg(cfg, "sendMessage", {
+            chat_id: cfg.ADMIN_ID,
+            text: `✅ <b>کانال/گروه شما در لیست سفید ثبت شد:</b>\n📢 ${escapeHtml(chat.title || "کانال شخصی")} (<code>${escapeHtml(chat.id)}</code>)`,
+            parse_mode: "HTML",
+          });
+        }
+      } else if (["left", "kicked"].includes(newStatus)) {
+        await removeAllowedChat(env, chat.id);
+      }
+    }
+    return;
+  }
+
+  // ۲) بررسی پست‌های کانال یا پیام‌های گروهی غیرمجاز
+  if (update.channel_post) {
+    const chat = update.channel_post.chat || {};
+    const allowed = await getAllowedChats(env);
+    if (!allowed[String(chat.id)]) {
+      await tg(cfg, "leaveChat", { chat_id: chat.id });
+      await appendSecurityLog(env, "خروج از کانال ناشناس", `کانال ${chat.title || chat.id}`);
+      await sendThrottledSecurityAlert(
+        env,
+        cfg,
+        `ch_${chat.id}`,
+        `🛡️ ربات در یک کانال غیرمجاز (<b>${escapeHtml(chat.title || chat.id)}</b>) شناسایی شد و سریعاً خارج گردید.`
+      );
+    }
+    return;
+  }
+
+  // ۳) مدیریت دکمه‌های شیشه‌ای (Callback Query)
   if (update.callback_query) {
     const cb = update.callback_query;
-    if (String(cb.from.id) !== cfg.ADMIN_ID) return;
+    const fromId = String(cb.from?.id || "");
+    if (fromId !== cfg.ADMIN_ID) {
+      await checkNonAdminSpamAndBan(env, cfg, cb.from, "کلیک روی دکمه‌ها");
+      return;
+    }
+
     const chatId = cb.message.chat.id;
     const messageId = cb.message.message_id;
-    const data = cb.data || "";
+    const data = String(cb.data || "");
+
+    // --- منو و اکشن‌های امنیت ---
+    if (data === "sec:home") {
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      const panel = await buildPanel(env);
+      await tg(cfg, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: panel.text,
+        parse_mode: "HTML",
+        reply_markup: panel.reply_markup,
+      });
+      return;
+    }
+
+    if (data === "sec:menu") {
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      const sp = await buildSecurityPanel(env);
+      await tg(cfg, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: sp.text,
+        parse_mode: "HTML",
+        reply_markup: sp.reply_markup,
+      });
+      return;
+    }
+
+    if (data === "sec:panic") {
+      const cur = await isPanicMode(env);
+      if (env.BOT_KV) await env.BOT_KV.put("sec:panic", cur ? "0" : "1");
+      await appendSecurityLog(env, "قفل اضطراری", cur ? "قفل اضطراری خاموش شد" : "قفل اضطراری روشن شد");
+      await tg(cfg, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: cur ? "🟢 قفل اضطراری خاموش شد" : "🚨 قفل اضطراری روشن شد!",
+      });
+      const sp = await buildSecurityPanel(env);
+      await tg(cfg, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: sp.text,
+        parse_mode: "HTML",
+        reply_markup: sp.reply_markup,
+      });
+      return;
+    }
+
+    if (data === "sec:protect") {
+      const cur = await isProtectContentEnabled(env);
+      if (env.BOT_KV) await env.BOT_KV.put("sec:protect_content", cur ? "0" : "1");
+      await tg(cfg, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: cur ? "🔓 قفل فوروارد خاموش شد" : "🔒 قفل ضد فوروارد روشن شد",
+      });
+      const sp = await buildSecurityPanel(env);
+      await tg(cfg, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: sp.text,
+        parse_mode: "HTML",
+        reply_markup: sp.reply_markup,
+      });
+      return;
+    }
+
+    if (data === "sec:channels") {
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      const allowed = await getAllowedChats(env);
+      const list = Object.values(allowed);
+      if (!list.length) {
+        await tg(cfg, "sendMessage", {
+          chat_id: chatId,
+          text: "📢 <b>لیست کانال‌های مجاز خالی است.</b>\n\nهر وقت <b>خودت</b> ربات رو به‌عنوان ادمین به کانالت اضافه کنی، خودکار اینجا ثبت میشه و ربات فقط توی کانال‌های خودت می‌مونه.",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const lines = list.map(
+        (c, i) => `${i + 1}. <b>${escapeHtml(c.title)}</b> (${escapeHtml(c.username || c.id)}) — ثبت: ${escapeHtml(c.addedAt)}`
+      );
+      const kb = list.map((c) => [{ text: `🗑️ خروج از «${c.title.slice(0, 24)}»`, callback_data: `sec:leave:${c.id}` }]);
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text: `📢 <b>کانال‌ها و گروه‌های مجاز شما:</b>\n\n${lines.join("\n")}`,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: kb },
+      });
+      return;
+    }
+
+    if (data.startsWith("sec:leave:")) {
+      const targetChatId = data.slice("sec:leave:".length);
+      await tg(cfg, "leaveChat", { chat_id: targetChatId });
+      await removeAllowedChat(env, targetChatId);
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ ربات از کانال خارج شد" });
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: `✅ ربات از کانال <code>${escapeHtml(targetChatId)}</code> خارج و از لیست سفید حذف شد.`, parse_mode: "HTML" });
+      return;
+    }
+
+    if (data === "sec:bans") {
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      if (!env.BOT_KV) return;
+      const rawList = await env.BOT_KV.get("sec:banned_ids");
+      const ids = rawList ? JSON.parse(rawList) : [];
+      const active = [];
+      for (const uid of ids) {
+        const st = await env.BOT_KV.get(`ban:${uid}`);
+        if (!st) continue;
+        const infoRaw = await env.BOT_KV.get(`ban_info:${uid}`);
+        const info = infoRaw ? JSON.parse(infoRaw) : { id: uid, name: "کاربر", username: "-", reason: "اسپم", expiresAt: "۷ روزه" };
+        active.push(info);
+      }
+      if (!active.length) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: "✅ در حال حاضر هیچ کاربری در BOT_KV مسدود نیست." });
+        return;
+      }
+      const lines = active.map(
+        (b, i) =>
+          `${i + 1}. <b>${escapeHtml(b.name)}</b> (${escapeHtml(b.username)} | <code>${escapeHtml(b.id)}</code>)\n   ⚠️ ${escapeHtml(b.reason)} | ⏳ انقضا: ${escapeHtml(b.expiresAt)}`
+      );
+      const kb = active.slice(0, 8).map((b) => [{ text: `🔓 رفع بن ${b.name.slice(0, 18)} (${b.id})`, callback_data: `sec:unban:${b.id}` }]);
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text: `⛔ <b>لیست کاربران بن‌شده در BOT_KV:</b>\n\n${lines.join("\n\n")}`,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: kb },
+      });
+      return;
+    }
+
+    if (data.startsWith("sec:unban:")) {
+      const uid = data.slice("sec:unban:".length);
+      await unbanUserInKv(env, uid);
+      await appendSecurityLog(env, "رفع بن دستی", `کاربر ${uid} توسط ادمین آزاد شد`);
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🔓 کاربر از بن خارج شد" });
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: `🔓 کاربر <code>${escapeHtml(uid)}</code> از حافظه BOT_KV آزاد شد.`, parse_mode: "HTML" });
+      return;
+    }
+
+    if (data.startsWith("sec:permban:")) {
+      const uid = data.slice("sec:permban:".length);
+      const infoRaw = env.BOT_KV ? await env.BOT_KV.get(`ban_info:${uid}`) : null;
+      const old = infoRaw ? JSON.parse(infoRaw) : { id: uid, name: "مهاجم", username: "" };
+      await banUserInKv(
+        env,
+        cfg,
+        { id: uid, first_name: old.name, username: (old.username || "").replace(/^@/, "") },
+        "تبدیل به بن دائمی توسط ادمین",
+        86400 * 3650,
+        true
+      );
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⛔ بن دائمی ثبت شد" });
+      return;
+    }
+
+    if (data === "sec:logs") {
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      const raw = env.BOT_KV ? await env.BOT_KV.get("sec:logs") : null;
+      const logs = raw ? JSON.parse(raw) : [];
+      if (!logs.length) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: "✅ هیچ رویداد مشکوک یا حمله امنیتی ثبت نشده است." });
+        return;
+      }
+      const lines = logs.map((l, i) => `${i + 1}. <b>[${escapeHtml(l.type)}]</b> (${escapeHtml(l.time)})\n   ${escapeHtml(l.detail)}`);
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text: `📜 <b>جعبه سیاه و لاگ رویدادهای امنیتی:</b>\n\n${lines.join("\n\n")}`,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: [[{ text: "🧹 پاک کردن لاگ‌ها", callback_data: "sec:clearlogs" }]] },
+      });
+      return;
+    }
+
+    if (data === "sec:clearlogs") {
+      if (env.BOT_KV) {
+        await env.BOT_KV.delete("sec:logs");
+        await env.BOT_KV.put("sec:intrusion_count", "0");
+      }
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🧹 لاگ‌ها پاک شدند" });
+      return;
+    }
+
+    if (data === "sec:audit") {
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🔍 در حال ممیزی امنیت و وب‌هوک..." });
+      const whSetup = await tg(cfg, "setWebhook", {
+        url: baseUrl,
+        secret_token: cfg.WEBHOOK_SECRET,
+        allowed_updates: ["message", "callback_query", "my_chat_member", "channel_post"],
+      });
+      const secretStrong = cfg.WEBHOOK_SECRET.length >= 16;
+      const kvOk = Boolean(env.BOT_KV);
+      const gemOk = cfg.GEMINI_API_KEY.startsWith("AIza");
+
+      const report =
+        `🔍 <b>گزارش ممیزی سلامت و امنیت ربات:</b>\n\n` +
+        `• توکن امنیتی وب‌هوک (WEBHOOK_SECRET): ${secretStrong ? "✅ قوی و فعال" : "⚠️ کوتاه است (بهتر است بالای ۱۶ کاراکتر باشد)"}\n` +
+        `• حافظه ضدهک و بن ۷ روزه (BOT_KV): ${kvOk ? "✅ متصل و سالم" : "❌ متصل نیست!"}\n` +
+        `• کلید جمینای (GEMINI_API_KEY): ${gemOk ? "✅ معتبر" : "⚠️ بررسی شود"}\n` +
+        `• قفل تشخیص آنی کانال‌های غریبه (my_chat_member): ${whSetup.ok ? "✅ با موفقیت فعال شد" : `⚠️ ${escapeHtml(whSetup.description || "خطا")}`}`;
+
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: report, parse_mode: "HTML" });
+      return;
+    }
 
     if (data === "toggle:rem") {
       const cur = await getReminderEnabled(env);
@@ -2130,7 +2693,7 @@ async function handleUpdate(env, update, baseUrl) {
         chat_id: chatId,
         text: "🖼️ <b>ساخت پوستر دستی (برای هر بازی دلخواه):</b>\n\nفقط کافیه یکی از این دو فرمت رو بفرستی:\n\n1️⃣ <b>پوستر نتیجه:</b>\n<code>بارسلونا 3 - 1 رئال مادرید | لالیگا</code>\n<code>پرسپولیس 2 - 0 استقلال | لیگ برتر</code>\n\n2️⃣ <b>پوستر روز بازی:</b>\n<code>بارسلونا vs بایرن مونیخ | لیگ قهرمانان | امشب ۲۲:۳۰</code>",
         parse_mode: "HTML",
-      });
+      }, env);
       return;
     }
 
@@ -2365,10 +2928,32 @@ async function handleUpdate(env, update, baseUrl) {
     return;
   }
 
+  // ۴) پیام‌های متنی (فقط ادمین + سپر ضداسپم ۷ روزه برای غریبه‌ها)
   const msg = update.message;
-  if (!msg || String(msg.from?.id || "") !== cfg.ADMIN_ID) return;
-  const chatId = msg.chat.id;
-  const text = (msg.text || "").trim();
+  if (!msg) return;
+
+  const sender = msg.from || {};
+  const senderId = String(sender.id || "");
+  const chat = msg.chat || {};
+
+  // اگر پیام از گروه/سوپرگروهی غیرمجاز آمد، سریع لفت بده
+  if (chat.type && chat.type !== "private") {
+    const allowed = await getAllowedChats(env);
+    if (!allowed[String(chat.id)] && senderId !== cfg.ADMIN_ID) {
+      await tg(cfg, "leaveChat", { chat_id: chat.id });
+      await checkNonAdminSpamAndBan(env, cfg, sender, `پیام در گروه غیرمجاز ${chat.title || chat.id}`);
+      return;
+    }
+  }
+
+  // اگر فرستنده ادمین نیست: بررسی بن ۷ روزه و شمارش اسپم
+  if (senderId !== cfg.ADMIN_ID) {
+    await checkNonAdminSpamAndBan(env, cfg, sender, "ارسال پیام مستقیم");
+    return;
+  }
+
+  const chatId = chat.id;
+  const text = sanitizeUserInput(msg.text || "", 220);
 
   if (text === "/start" || text === "/panel") {
     const panel = await buildPanel(env);
@@ -2377,13 +2962,24 @@ async function handleUpdate(env, update, baseUrl) {
       text: panel.text,
       parse_mode: "HTML",
       reply_markup: panel.reply_markup,
-    });
+    }, env);
+    return;
+  }
+
+  if (text === "/security") {
+    const sp = await buildSecurityPanel(env);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: sp.text,
+      parse_mode: "HTML",
+      reply_markup: sp.reply_markup,
+    }, env);
     return;
   }
 
   const teamKey = /پرسپولیس|persepolis/i.test(text) ? "persepolis" : "barca";
-  const parts = text.split("|").map((s) => s.trim());
-  const scoreMatch = parts[0].match(/^(.+?)\s+(\d+)\s*[-–]\s*(\d+)\s+(.+)$/);
+  const parts = text.split("|").map((s) => sanitizeUserInput(s, 70));
+  const scoreMatch = parts[0].match(/^(.+?)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})\s+(.+)$/);
   const vsMatch = parts[0].match(/^(.+?)\s+(?:vs|VS|🆚)\s+(.+)$/);
 
   if (scoreMatch || vsMatch) {
@@ -2444,6 +3040,13 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const cfg = getConfig(env);
+    const clientIp = request.headers.get("CF-Connecting-IP") || "نامشخص";
+    const country = request.cf?.country || "??";
+
+    // دیوار آتش: رد متدهای غیرمجاز
+    if (request.method !== "GET" && request.method !== "POST") {
+      return new Response("Method Not Allowed", { status: 405 });
+    }
 
     if (request.method === "GET") {
       if (url.searchParams.get("poster") === "1") {
@@ -2452,22 +3055,51 @@ export default {
         const tokenData = pid || d;
         const exp = Number(url.searchParams.get("exp") || "0");
         const sig = url.searchParams.get("sig") || "";
+
         if (!tokenData || !cfg.WEBHOOK_SECRET || !exp || Date.now() > exp) {
           return new Response("Forbidden", { status: 403 });
         }
+
         const expected = await signPayload(cfg.WEBHOOK_SECRET, tokenData, exp);
-        if (!timingSafeEqual(sig, expected)) return new Response("Forbidden", { status: 403 });
+        if (!timingSafeEqual(sig, expected)) {
+          ctx.waitUntil(
+            (async () => {
+              await appendSecurityLog(env, "دستکاری لینک پوستر", `امضای نامعتبر از IP ${clientIp} (${country})`);
+              await sendThrottledSecurityAlert(
+                env,
+                cfg,
+                `tamper_${clientIp}`,
+                `🚨 <b>هشدار امنیتی: دستکاری لینک پوستر!</b>\nیک درخواست با امضای جعلی به سرور پوسترساز ارسال شد.\n🌐 IP: <code>${escapeHtml(clientIp)}</code> (${escapeHtml(country)})`
+              );
+            })()
+          );
+          return new Response("Forbidden", { status: 403 });
+        }
+
         try {
           let payload = null;
           if (pid && env.BOT_KV) {
             const raw = await env.BOT_KV.get(`poster:${pid}`);
-            if (raw) payload = JSON.parse(raw);
+            if (raw) {
+              payload = JSON.parse(raw);
+              // لینک یک‌بارمصرف: بعد از حداکثر ۲ بار رندر (برای پشتیبان)، بلافاصله از BOT_KV پاک می‌شود
+              const hits = Number((await env.BOT_KV.get(`poster_hits:${pid}`)) || "0") + 1;
+              if (hits >= 2) {
+                await env.BOT_KV.delete(`poster:${pid}`);
+                await env.BOT_KV.delete(`poster_hits:${pid}`);
+              } else {
+                await env.BOT_KV.put(`poster_hits:${pid}`, String(hits), { expirationTtl: 120 });
+              }
+            }
           } else if (d) {
             payload = JSON.parse(base64UrlToUtf8(d));
           }
           if (!payload) return new Response("Expired", { status: 404 });
           return new Response(renderPosterHtml(payload), {
-            headers: { "Content-Type": "text/html; charset=utf-8" },
+            headers: {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
           });
         } catch {
           return new Response("Bad Request", { status: 400 });
@@ -2477,16 +3109,37 @@ export default {
     }
 
     if (request.method === "POST") {
+      // محدودیت حجم ورودی (دیوار آتش ضد پیلود سنگین)
+      const contentLen = Number(request.headers.get("Content-Length") || "0");
+      if (contentLen > 65536) {
+        ctx.waitUntil(appendSecurityLog(env, "پیلود بیش از حد بزرگ", `حجم ${contentLen} بایت از ${clientIp}`));
+        return new Response("Payload Too Large", { status: 413 });
+      }
+
+      // بررسی توکن محرمانه تلگرام و تشخیص تلاش نفوذ به سرور
       const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
       if (!cfg.WEBHOOK_SECRET || !timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {
+        ctx.waitUntil(
+          (async () => {
+            await appendSecurityLog(env, "تلاش نفوذ به وب‌هوک", `توکن نامعتبر از IP ${clientIp} (${country})`);
+            await sendThrottledSecurityAlert(
+              env,
+              cfg,
+              `wh_${clientIp}`,
+              `🚨 <b>هشدار نفوذ! درخواست جعلی به سرور ربات!</b>\nشخصی بدون داشتن رمز وب‌هوک (WEBHOOK_SECRET) مستقیماً به آدرس Worker شما درخواست فرستاده است.\n🌐 IP: <code>${escapeHtml(clientIp)}</code> (${escapeHtml(country)})\n💡 اگر این حملات تکرار شد، مقدار WEBHOOK_SECRET را در کلودفلر تغییر بده.`
+            );
+          })()
+        );
         return new Response("Unauthorized", { status: 403 });
       }
+
       let update;
       try {
         update = await request.json();
       } catch {
         return new Response("Bad Request", { status: 400 });
       }
+
       ctx.waitUntil(handleUpdate(env, update, `${url.origin}${url.pathname}`).catch((e) => console.error(e)));
       return new Response("OK");
     }
